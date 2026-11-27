@@ -1,14 +1,16 @@
-DETHRONE CONTROL — Atualizacao GitHub v1.1
+DETHRONE CONTROL — Atualização GitHub v1.2
 
-ALTERAÇÃO SOLICITADA
-- Em "Previsão de término", mostra data + horário de encerramento.
-- Mostra quantas horas de Dethrone faltam para completar o pacote.
-- A linha de cada personagem mostra sua propria previsão e suas horas restantes.
-- Terça-feira: previsão de término às 09h (último turno da manhã).
-- Outros dias: previsão de término às 21h (último turno da noite).
-- Horas realizadas hoje são abatidas do saldo. Horas parciais em dias anteriores
-  permanecem no histórico, mas não contam para formar um dia completo.
-- A data se ajusta automaticamente quando você marca ou corrige sessões.
+ALTERAÇÕES
+- Terça-feira: manhã 07h–09h obrigatória; noite 19h–21h opcional (0h, 1h ou 2h).
+- A sessão opcional não aumenta a carga prevista nem interfere no dia completo.
+- Horas extras registradas são créditos individuais, inclusive em terças anteriores.
+- Cada hora extra reduz o saldo e pode antecipar a data ou o horário de término.
+- A previsão considera o horário de início do turno e as horas necessárias.
+- Completar horas do dia (todos) preenche apenas os turnos obrigatórios,
+  preservando as horas extras já marcadas. Limpar dia remove ambos os turnos.
+- O pacote pode ser concluído com crédito mesmo que o último dia seja parcial.
+- Sem créditos extras, a regra da v1.1 permanece: dias anteriores incompletos
+  não contam como dias completos, e as horas de hoje abatem o saldo previsto.
 
 PUBLICAÇÃO NO GITHUB PAGES
 Substitua SOMENTE estes três arquivos do seu repositório:
@@ -22,8 +24,8 @@ NÃO ALTERE:
   supabase/ (banco, função e Secrets não precisam ser modificados)
 
 ATENÇÃO
-Este ZIP contém somente os arquivos modificados e este guia, não um projeto
-independente. Faça um backup JSON no site antes de atualizar, por precaução.
-O cálculo exibe horas de SESSÕES de Dethrone restantes, não horas corridas
-até o dia do vencimento. Se houver vários personagens, o painel mostra o
-maior saldo individual, sem somar horas realizadas simultaneamente.
+Este ZIP contém os arquivos para atualização, não um projeto independente.
+Faça um backup JSON no site antes de atualizar, por precaução.
+A estrutura de armazenamento foi preservada; não há migração de dados.
+Os cálculos foram testados localmente com registros simulados, não no banco real.
+Após publicar, recarregue o site (Ctrl+F5) e confirme a versão 1.2 no rodapé.

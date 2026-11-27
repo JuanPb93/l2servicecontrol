@@ -1,4 +1,4 @@
-/* Dethrone Control v1.1 (GitHub) — previsão por data, horário e horas restantes. */
+/* Dethrone Control v1.2 (GitHub) — horas extras de terça-feira e previsão. */
 window.DethroneStart = (initialPayload, cloud) => {
   'use strict';
   const KEY = 'dethrone-control-v11';
@@ -26,10 +26,11 @@ window.DethroneStart = (initialPayload, cloud) => {
   const norm=x=>String(x||'').trim().toLocaleLowerCase('pt-BR');
   function shifts(day){
     const w=dayOfWeek(day);
-    if(w===2) return [{id:'morning',max:2,label:'Manhã (07h–09h)'}];
+    if(w===2) return [{id:'morning',max:2,label:'Manhã (07h–09h)'},{id:'night',max:2,label:'Noite extra (19h–21h) · opcional',optional:true}];
     if([1,3,4].includes(w))return [{id:'morning',max:2,label:'Manhã (07h–09h)'},{id:'night',max:2,label:'Noite (19h–21h)'}];
     return [{id:'night',max:4,label:'Noite (17h–21h)'}];
   }
+  const requiredShifts=day=>shifts(day).filter(s=>!s.optional);
   const parties = [
     {id:'pt1',name:'PT 1',members:['GolemA1','GolemA2','GolemA3','GolemA4','GolemA5']},
     {id:'pt2',name:'PT 2',members:['GolemB1','GolemB2','GolemB3','GolemB4','GolemB5']},
@@ -96,12 +97,12 @@ window.DethroneStart = (initialPayload, cloud) => {
   }
   function completeDay(client,ch,date){
     if(date<client.startDate)return false;
-    const schedule=shifts(date);
+    const schedule=requiredShifts(date);
     return schedule.every(s=>allowed(client,date,s.id)&&getHours(client.id,ch.id,date,s.id)>=s.max);
   }
   function recordedHours(client,ch){return state.logs.filter(l=>l.clientId===client.id&&l.charId===ch.id).reduce((s,l)=>s+l.hours,0);}
   function dayProgress(client,ch,date){
-    const s=shifts(date),total=s.reduce((a,x)=>a+x.max,0);
+    const s=requiredShifts(date),total=s.reduce((a,x)=>a+x.max,0);
     const actual=s.reduce((a,x)=>a+(allowed(client,date,x.id)?getHours(client.id,ch.id,date,x.id):0),0);
     return {actual,total,complete:actual===total&&s.every(x=>allowed(client,date,x.id))};
   }
@@ -111,52 +112,70 @@ window.DethroneStart = (initialPayload, cloud) => {
     for(let i=0;i<1100&&d<=today();i++,d=plusDays(d,1))if(completeDay(client,ch,d))n++;
     return n;
   }
-  function projected(client,ch){
-    let n=0,d=client.startDate;
-    for(let i=0;i<1500;i++,d=plusDays(d,1)){
-      const sched=shifts(d),eligible=sched.every(s=>allowed(client,d,s.id));
-      // Dias anteriores ao atual devem estar 100% marcados; hoje e futuro são estimados.
-      const qualifies=eligible && (d<today()?completeDay(client,ch,d):true);
-      if(qualifies) n++;
-      if(n>=client.planDays)return d;
-    }
-    return null;
-  }
   function clientProgress(client){return client.characters.length?Math.min(...client.characters.map(ch=>completedCount(client,ch))):0;}
-  function clientProjected(client){return client.characters.length?client.characters.map(ch=>projected(client,ch)).filter(Boolean).sort().at(-1)||null:null;}
   function clientHours(client){return client.characters.reduce((x,ch)=>x+recordedHours(client,ch),0);}
-  // A hora de término é a do ÚLTIMO turno previsto para o dia final.
-  // Terça: manhã até 09h; todos os outros dias: noite até 21h.
-  function finishClock(date){
-    if(!date)return '—';
-    const last=shifts(date).at(-1);
-    return last?.id==='morning'?'09h':'21h';
+  function eligibleDay(client,date){return requiredShifts(date).every(s=>allowed(client,date,s.id));}
+  function slotStart(slot){return slot.id==='morning'?7:21-slot.max;}
+  function clock(hour){return `${String(hour).padStart(2,'0')}h`;}
+  function extraHours(client,ch,date){
+    return dayOfWeek(date)===2&&allowed(client,date,'night')?Math.min(2,getHours(client.id,ch.id,date,'night')):0;
+  }
+  // Mantém a regra original: dias completos obrigatórios; a terça à noite
+  // não integra a meta. Cada semana regular soma 26h (6 x 4h + 2h).
+  function requiredHoursFrom(client,date,days){
+    if(days<=0)return 0;
+    if(!eligibleDay(client,date))date=plusDays(date,1);
+    let total=Math.floor(days/7)*26;
+    for(let i=0;i<days%7;i++)total+=requiredShifts(plusDays(date,i)).reduce((n,s)=>n+s.max,0);
+    return total;
   }
   function forecastDetails(client,ch){
-    const date=projected(client,ch);
-    if(!date)return {date:null,time:'—',hoursRemaining:0};
-    const completed=completedCount(client,ch);
-    if(completed>=client.planDays)return {date,time:finishClock(date),hoursRemaining:0};
-    // Somam-se SOMENTE as horas das sessões que ainda poderão compor
-    // os dias completos restantes. Horas parciais de dias já passados
-    // são mantidas no histórico, mas não contam como dias completos.
-    // As horas já realizadas HOJE são subtraídas do saldo previsto.
-    let hoursRemaining=0;
-    let day=client.startDate>today()?client.startDate:today();
-    for(let i=0;i<1500 && day<=date;i++,day=plusDays(day,1)){
-      const schedule=shifts(day);
-      if(schedule.some(shift=>!allowed(client,day,shift.id)))continue;
-      for(const shift of schedule){
-        const done=day===today()?getHours(client.id,ch.id,day,shift.id):0;
-        hoursRemaining+=Math.max(0,shift.max-done);
+    const now=today();
+    let completed=0,credit=0;
+    const finish=(date,hour)=>({date,time:clock(hour),hoursRemaining:0});
+    // Repassa os registros cronologicamente. Assim, um pacote encerrado
+    // com crédito e um último dia parcial continua encerrado nos dias seguintes.
+    for(let date=client.startDate,i=0;date<=now&&i<1500;date=plusDays(date,1),i++){
+      const eligible=eligibleDay(client,date),slots=requiredShifts(date);
+      let need=requiredHoursFrom(client,date,client.planDays-completed)-credit;
+      if(eligible&&credit>0&&need<=0)return finish(date,slotStart(slots[0]));
+      let done=0;
+      if(eligible){
+        for(const slot of slots){
+          const actual=Math.min(slot.max,getHours(client.id,ch.id,date,slot.id));
+          if(actual>0&&need-done<=actual)return finish(date,slotStart(slot)+Math.max(0,need-done));
+          done+=actual;
+        }
+      }
+      const extra=extraHours(client,ch,date);
+      if(extra>0&&need-done<=extra)return finish(date,19+Math.max(0,need-done));
+      credit+=extra;
+      if(date===now)break;
+      if(eligible&&completeDay(client,ch,date))completed++;
+    }
+    // Projeta somente turnos obrigatórios futuros, descontando créditos
+    // efetivamente registrados e as horas obrigatórias realizadas hoje.
+    let date=client.startDate>now?client.startDate:now;
+    const doneToday=date===now&&eligibleDay(client,date)?requiredShifts(date).reduce((n,s)=>n+Math.min(s.max,getHours(client.id,ch.id,date,s.id)),0):0;
+    const remaining=Math.max(0,requiredHoursFrom(client,date,client.planDays-completed)-credit-doneToday);
+    let left=remaining;
+    for(let i=0;i<1500;i++,date=plusDays(date,1)){
+      if(!eligibleDay(client,date))continue;
+      for(const slot of requiredShifts(date)){
+        const done=date===now?Math.min(slot.max,getHours(client.id,ch.id,date,slot.id)):0;
+        const available=slot.max-done;
+        if(available<=0)continue;
+        if(left<=available)return {date,time:clock(slotStart(slot)+done+left),hoursRemaining:remaining};
+        left-=available;
       }
     }
-    return {date,time:finishClock(date),hoursRemaining};
+    return {date:null,time:'—',hoursRemaining:remaining};
   }
+  function clientFinished(client,forecast){return !!forecast?.date&&forecast.hoursRemaining===0;}
   function clientForecastDetails(client){
     if(!client?.characters?.length)return null;
     const details=client.characters.map(ch=>forecastDetails(client,ch));
-    const last=details.filter(item=>item.date).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
+    const last=details.filter(item=>item.date).sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)).at(-1);
     if(!last)return null;
     // Personagens podem jogar em paralelo: não somar horas de personagens.
     // O maior saldo individual indica a maior quantidade de horas pendentes.
@@ -178,7 +197,7 @@ window.DethroneStart = (initialPayload, cloud) => {
     $('#main-content').innerHTML=ui.tab==='service'?renderService():renderGolem();
   }
   function renderService(){
-    const active=state.clients.filter(c=>c.status==='active'&&clientProgress(c)<c.planDays).length;
+    const active=state.clients.filter(c=>c.status==='active'&&!clientFinished(c,clientForecastDetails(c))).length;
     const current=getClient(ui.clientId)||state.clients[0];
     if(current)ui.clientId=current.id;
     const forecast=current?clientForecastDetails(current):null;
@@ -195,16 +214,16 @@ window.DethroneStart = (initialPayload, cloud) => {
   }
   function renderClient(c){
     const progress=clientProgress(c),end=clientForecastDetails(c),totalH=clientHours(c),day=ui.serviceDate;
-    const isFinished=progress>=c.planDays;
+    const isFinished=clientFinished(c,end);
     const schedule=shifts(day);
     const upcoming=day>=c.startDate;
     const canMark=day<=today()&&upcoming;
-    const completion=Math.round(Math.min(100,progress/c.planDays*100));
+    const completion=isFinished?100:Math.round(Math.min(100,progress/c.planDays*100));
     return `<div class="service-summary"><div><h2>${esc(c.name)}</h2><p>Início: <b>${fmt(c.startDate)}</b> · ${c.startShift==='night'?'somente à noite':'pela manhã'} · ${c.characters.length} personagem(ns)</p>
       <div class="meta-tags"><span class="tag ${isFinished?'good':''}">${isFinished?'✓ Pacote concluído':`${progress}/${c.planDays} dias completos`}</span><span class="tag">◷ ${totalH}h registradas</span>${c.status==='paused'?'<span class="tag warn">Pausado</span>':''}<span class="tag ${isFinished?'good':'warn'}">${isFinished?'Finalizado':'Previsão: '+forecastLabel(end)}</span></div></div>
       <div class="toolbar"><button class="btn btn-small secondary" data-action="edit-client" data-id="${esc(c.id)}">✎ Editar</button><button class="btn btn-small danger" data-action="delete-client" data-id="${esc(c.id)}">Excluir</button></div></div>
       <div class="progressbar"><i style="width:${completion}%"></i></div>
-      <p class="guide"><b>Contagem:</b> o dia só conta quando todas as horas previstas forem cumpridas. Você pode marcar 1h, 2h, 3h ou 4h; as horas parciais ficam registradas. Dias incompletos já passados adiam a previsão. <b>Horas restantes:</b> saldo de sessões necessárias para completar o pacote, considerando as horas feitas hoje; em services com vários personagens, aparece o maior saldo individual, sem somar horas simultâneas.</p>
+      <p class="guide"><b>Contagem:</b> o dia só conta quando todas as horas previstas forem cumpridas. Você pode marcar 1h, 2h, 3h ou 4h; as horas parciais ficam registradas. Dias incompletos já passados adiam a previsão. <b>Horas restantes:</b> saldo de sessões necessárias para completar o pacote, considerando as horas feitas hoje e os créditos de terça à noite (0h, 1h ou 2h opcionais, sem aumentar a meta). Esses créditos podem antecipar o encerramento mesmo sem completar o último dia. Em services com vários personagens, aparece o maior saldo individual, sem somar horas simultâneas.</p>
       <div class="divider"></div>
       <div class="date-tools"><div><h2 style="margin-bottom:3px">Registro diário</h2><p style="font-size:11px;margin:0">Marque quantas horas cada personagem fez.</p></div>
         <div class="date-navigator"><button class="btn btn-icon secondary" data-action="service-prev" aria-label="Dia anterior">‹</button><input class="date-input" id="service-date" type="date" value="${day}" max="${today()}" aria-label="Data do Dethrone"><button class="btn btn-icon secondary" data-action="service-next" aria-label="Próximo dia" ${day>=today()?'disabled':''}>›</button><button class="btn btn-small ghost" data-action="service-today">Hoje</button></div></div>
@@ -225,8 +244,8 @@ window.DethroneStart = (initialPayload, cloud) => {
       <div class="toolbar" style="margin-top:13px"><button class="btn btn-small secondary" data-action="fill-day" ${!canMark?'disabled':''}>✓ Completar horas do dia (todos)</button><button class="btn btn-small ghost" data-action="clear-day" ${!canMark?'disabled':''}>Limpar dia</button>${state.demo?'<button class="btn btn-small ghost" data-action="see-demo">Ver 04/11 (exemplo)</button>':''}</div>
       <div class="divider"></div><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h3>Andamento por personagem</h3><span style="color:#8699ac;font-size:11px">Previsão revisada automaticamente</span></div>
       <div class="members-list" style="margin-top:12px">${c.characters.map(ch=>{
-        const n=completedCount(c,ch),d=forecastDetails(c,ch);
-        return `<div class="member-progress"><div><strong>${esc(ch.name)}</strong><small style="display:block">${recordedHours(c,ch)}h realizadas</small></div><div><strong style="color:${n>=c.planDays?'#74d9ad':'#f4bd6b'}">${n}/${c.planDays}</strong><small style="display:block">dias</small></div><div><div class="meter"><i style="width:${Math.min(100,n/c.planDays*100)}%"></i></div><small>Previsão: ${forecastLabel(d)}</small><small class="char-hours-left">◷ ${d.hoursRemaining}h restantes</small></div></div>`;
+        const n=completedCount(c,ch),d=forecastDetails(c,ch),finished=d.hoursRemaining===0&&!!d.date;
+        return `<div class="member-progress"><div><strong>${esc(ch.name)}</strong><small style="display:block">${recordedHours(c,ch)}h realizadas</small></div><div><strong style="color:${finished?'#74d9ad':'#f4bd6b'}">${n}/${c.planDays}</strong><small style="display:block">${finished?'Concluído':'dias'}</small></div><div><div class="meter"><i style="width:${finished?100:Math.min(100,n/c.planDays*100)}%"></i></div><small>Previsão: ${forecastLabel(d)}</small><small class="char-hours-left">◷ ${d.hoursRemaining}h restantes</small></div></div>`;
       }).join('')}</div>`;
   }
   function renderGolem(){
@@ -314,8 +333,8 @@ window.DethroneStart = (initialPayload, cloud) => {
     if(!c||day>today()||day<c.startDate)return;
     if(clear&&!confirm(`Limpar todas as horas dos personagens em ${fmt(day)}?`))return;
     const keys=new Set(c.characters.map(ch=>ch.id));
-    state.logs=state.logs.filter(l=>!(l.clientId===c.id&&keys.has(l.charId)&&l.date===day));
-    if(!clear)for(const ch of c.characters)for(const sh of shifts(day))if(allowed(c,day,sh.id))state.logs.push({clientId:c.id,charId:ch.id,date:day,shift:sh.id,hours:sh.max,updatedAt:isoTime()});
+    state.logs=state.logs.filter(l=>!(l.clientId===c.id&&keys.has(l.charId)&&l.date===day&&(clear||!shifts(day).some(sh=>sh.optional&&sh.id===l.shift))));
+    if(!clear)for(const ch of c.characters)for(const sh of requiredShifts(day))if(allowed(c,day,sh.id))state.logs.push({clientId:c.id,charId:ch.id,date:day,shift:sh.id,hours:sh.max,updatedAt:isoTime()});
     save();render();toast(clear?'Dia limpo.':'Dia registrado para todos os personagens.');
   }
   function golemRegisterModal(partyId,date){
