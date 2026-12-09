@@ -1,4 +1,4 @@
-/* Dethrone Control v1.2 (GitHub) — horas extras de terça-feira e previsão. */
+/* Dethrone Control v1.5 — encerramento e controle financeiro. */
 window.DethroneStart = (initialPayload, cloud) => {
   'use strict';
   const KEY = 'dethrone-control-v11';
@@ -57,8 +57,9 @@ window.DethroneStart = (initialPayload, cloud) => {
       golems:[],legacyBosses:old.bosses||[],legacyParties:old.parties||[]
     };
   }
+  function validClosing(f){return !!f&&[f.price,f.egc,f.adena].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>0)&&Number.isInteger(f.contracted)&&f.contracted>0&&Number.isInteger(f.done)&&Number.isInteger(f.remaining)&&f.done>=0&&f.remaining>=0&&f.done+f.remaining===f.contracted&&['real','egc','adena'].includes(f.currency)&&[f.paid,f.refunded].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)&&f.refunded<=f.paid&&!!fromKey(f.date);}
   function validate(v){
-    return !!v && Array.isArray(v.clients) && Array.isArray(v.logs) && Array.isArray(v.golems) && v.clients.length<=300 && v.logs.length<=80000 && v.golems.length<=150000 && v.clients.every(c=>typeof c.id==='string'&&typeof c.name==='string'&&fromKey(c.startDate)&&Number.isInteger(c.planDays)&&c.planDays>=1&&c.planDays<=365&&['morning','night'].includes(c.startShift)&&Array.isArray(c.characters)&&c.characters.length<=200&&c.characters.every(ch=>typeof ch.id==='string'&&typeof ch.name==='string')) && v.logs.every(l=>typeof l.clientId==='string'&&typeof l.charId==='string'&&fromKey(l.date)&&['morning','night'].includes(l.shift)&&Number.isInteger(l.hours)&&l.hours>=0&&l.hours<=4) && v.golems.every(g=>fromKey(g.date)&&typeof g.partyId==='string'&&typeof g.character==='string');
+    return !!v && Array.isArray(v.clients) && Array.isArray(v.logs) && Array.isArray(v.golems) && v.clients.length<=300 && v.logs.length<=80000 && v.golems.length<=150000 && v.clients.every(c=>typeof c.id==='string'&&typeof c.name==='string'&&fromKey(c.startDate)&&Number.isInteger(c.planDays)&&c.planDays>=1&&c.planDays<=365&&['morning','night'].includes(c.startShift)&&(!c.closing||validClosing(c.closing))&&Array.isArray(c.characters)&&c.characters.length<=200&&c.characters.every(ch=>typeof ch.id==='string'&&typeof ch.name==='string')) && v.logs.every(l=>typeof l.clientId==='string'&&typeof l.charId==='string'&&fromKey(l.date)&&['morning','night'].includes(l.shift)&&Number.isInteger(l.hours)&&l.hours>=0&&l.hours<=4) && v.golems.every(g=>fromKey(g.date)&&typeof g.partyId==='string'&&typeof g.character==='string');
   }
   // Os dados vêm do Supabase DEPOIS do PIN ser validado no servidor.
   // O antigo localStorage é apenas uma fonte opcional para migração manual.
@@ -76,7 +77,7 @@ window.DethroneStart = (initialPayload, cloud) => {
     state.version=3;
   }
   deduplicateGolems();
-  const ui={tab:'service',clientId:state.clients[0]?.id||'',serviceDate:today(),golemDate:today(),week:golemWeekStart(today())};
+  const ui={tab:'service',clientId:state.clients[0]?.id||'',serviceDate:today(),golemDate:today(),week:golemWeekStart(today()),historyService:'all',historyPayment:'all'};
   function save(){
     // A fila guarda uma cópia pendente neste navegador antes de enviar ao Supabase.
     cloud.push(state);
@@ -171,8 +172,9 @@ window.DethroneStart = (initialPayload, cloud) => {
     }
     return {date:null,time:'—',hoursRemaining:remaining};
   }
-  function clientFinished(client,forecast){return !!forecast?.date&&forecast.hoursRemaining===0;}
+  function clientFinished(client,forecast){return !!client?.closing|| (!!forecast?.date&&forecast.hoursRemaining===0);}
   function clientForecastDetails(client){
+    if(client?.closing)return {date:client.closing.date,time:client.closing.time,hoursRemaining:client.closing.remaining};
     if(!client?.characters?.length)return null;
     const details=client.characters.map(ch=>forecastDetails(client,ch));
     const last=details.filter(item=>item.date).sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)).at(-1);
@@ -181,6 +183,65 @@ window.DethroneStart = (initialPayload, cloud) => {
     // O maior saldo individual indica a maior quantidade de horas pendentes.
     return {date:last.date,time:last.time,hoursRemaining:Math.max(...details.map(item=>item.hoursRemaining))};
   }
+  // Campos opcionais no mesmo JSON; registros antigos continuam válidos.
+  const currencies={real:'Real (R$)',egc:'EGC',adena:'Adena (B)'};
+  const numfmt=(n,d=2)=>Number(n).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+  const money=n=>'R$ '+numfmt(n);
+  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+  const validPositive=n=>Number.isFinite(n)&&n>0&&n<=100000000;
+  const validAmount=n=>Number.isFinite(n)&&n>=0&&n<=100000000;
+  function terms(c){return {price:c.finance?c.finance.price:(c.planDays===30?190:null),egc:c.finance?.egc??0.40,adena:c.finance?.adena??0.85};}
+  function financialHours(c){
+    const contracted=requiredHoursFrom(c,c.startDate,c.planDays);
+    const remaining=Math.max(0,Math.min(contracted,clientForecastDetails(c)?.hoursRemaining??contracted));
+    return {contracted,remaining,done:contracted-remaining};
+  }
+  const unit=(t,k)=>k==='real'?1:t[k];
+  const fmtCurrency=(v,k)=>k==='real'?money(v):numfmt(v)+(k==='egc'?' EGC':' B');
+  function financialValues(f){
+    const exact=f.price*f.done/f.contracted;
+    return Object.fromEntries(Object.keys(currencies).map(k=>{
+      const full=round(f.price/unit(f,k)),used=round(exact/unit(f,k));
+      return [k,{full,used,left:round(full-used),hour:f.price/f.contracted/unit(f,k)}];
+    }));
+  }
+  function balance(f){
+    const k=f.currency||'real',due=financialValues(f)[k].used;
+    const paid=round(f.paid||0),refunded=round(f.refunded||0),net=round(paid-refunded),delta=round(due-net);
+    return {k,due,paid,refunded,net,delta,status:delta<0?'refund':delta===0?'paid':net>0?'partial':'pending'};
+  }
+  const paymentNames={pending:'Pendente',partial:'Parcial',paid:'Pago / quitado',refund:'Devolução pendente',unknown:'Não registrado'};
+  function paymentTag(c){const status=c.closing?balance(c.closing).status:'unknown';return `<span class="tag ${status==='paid'?'good':status==='unknown'?'':'warn'}">${paymentNames[status]}</span>`;}
+  function closeLabel(c){return c.closing?(c.closing.remaining?'Finalizado antecipadamente':'Finalizado'):clientFinished(c,clientForecastDetails(c))?'Concluído · a finalizar':c.status==='paused'?'Pausado':'Ativo';}
+  function financeTable(f){const v=financialValues(f);return `<div class="table-wrap"><table class="finance-table"><thead><tr><th>Descrição</th><th>Real</th><th>EGC</th><th>Adena (B)</th></tr></thead><tbody>${[['hour','Por hora'],['full','Pacote integral'],['used','Horas realizadas (a pagar)'],['left','Horas restantes (saldo)']].map(([key,label])=>`<tr><td>${label}</td>${Object.keys(currencies).map(k=>`<td>${key==='hour'?(k==='real'?'R$ ':'')+numfmt(v[k][key],4):k==='real'?money(v[k][key]):numfmt(v[k][key])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;}
+  function moneySummary(f){const b=balance(f);return `<div class="finance-balance"><span>${b.delta>0?'Saldo a receber':b.delta<0?'Saldo a devolver':'Acerto quitado'}</span><strong>${fmtCurrency(Math.abs(b.delta),b.k)}</strong><small>Recebido: ${fmtCurrency(b.paid,b.k)} · Devolvido: ${fmtCurrency(b.refunded,b.k)}</small></div>`;}
+  function currencyOptions(k){return Object.entries(currencies).map(([id,label])=>`<option value="${id}" ${id===k?'selected':''}>${label}</option>`).join('');}
+  function closureDetails(c){const f=c.closing;return `<div class="finance-card"><div class="week-head"><div><h3>Acerto financeiro · ${fmt(f.date)}</h3><p>Valores e horas congelados no encerramento.</p></div>${paymentTag(c)}</div><div class="finance-hours"><span>Contratadas <b>${f.contracted}h</b></span><span>Realizadas (crédito) <b>${f.done}h</b></span><span>Restantes <b>${f.remaining}h</b></span></div>${financeTable(f)}${moneySummary(f)}<div class="toolbar"><button class="btn primary btn-small" data-action="payment" data-id="${esc(c.id)}">${balance(f).status==='paid'?'Editar pagamento':'Registrar pagamento / devolução'}</button><button class="btn secondary btn-small" data-action="copy-finance" data-id="${esc(c.id)}">Copiar resumo financeiro</button></div>${f.note?`<p class="guide">Motivo: ${esc(f.note)}</p>`:''}${f.paymentDate?`<p class="guide">Última atualização financeira: ${fmt(f.paymentDate)}</p>`:''}</div>`;}
+  function financeStats(){
+    const closed=state.clients.filter(c=>c.closing),tot={receive:0,received:0,refund:0,pending:0};
+    for(const c of closed){const f=c.closing,b=balance(f),r=unit(f,b.k);tot.receive+=Math.max(0,b.delta)*r;tot.refund+=Math.max(0,-b.delta)*r;tot.received+=b.net*r;if(b.delta>0)tot.pending++;}
+    return `<div class="stat-row finance-stats"><div class="stat"><span class="stat-label">Total a receber</span><strong class="gold">${money(tot.receive)}</strong><small>${tot.pending} service(s) com saldo a receber</small></div><div class="stat"><span class="stat-label">Total recebido líquido</span><strong class="green">${money(tot.received)}</strong><small>Equivalente em reais · services finalizados</small></div><div class="stat"><span class="stat-label">Total a devolver</span><strong>${money(tot.refund)}</strong><small>Cotações congeladas por service</small></div></div>`;
+  }
+  function renderHistory(){
+    const selected=state.clients.filter(c=>{const f=c.closing,completed=clientFinished(c,clientForecastDetails(c)),s=ui.historyService,p=ui.historyPayment,b=f?balance(f):null;return (s==='all'||s==='closed'&&!!f||s==='early'&&!!f&&f.remaining>0||s==='normal'&&!!f&&f.remaining===0||s==='ready'&&!f&&completed||s==='open'&&!f&&!completed)&&(p==='all'||p==='pending'&&b?.delta>0||p==='paid'&&b?.status==='paid'||p==='refund'&&b?.status==='refund'||p==='unknown'&&!f);});
+    const opts=(arr,val)=>arr.map(([k,l])=>`<option value="${k}" ${k===val?'selected':''}>${l}</option>`).join('');
+    return `${financeStats()}<section class="panel"><div class="panel-header"><div><h2>Histórico e pagamentos</h2><p>Localize services encerrados e faça o acerto sem reabrir a contagem.</p></div><button class="btn primary btn-small" data-action="pending-filter">Finalizados a receber</button></div><div class="panel-body"><div class="field-grid finance-filters"><div class="field"><label for="history-service">Status do Service</label><select id="history-service">${opts([['all','Todos'],['open','Em andamento / pausados'],['ready','Concluídos a finalizar'],['closed','Finalizados (todos)'],['early','Finalizados antecipadamente'],['normal','Finalizados normalmente']],ui.historyService)}</select></div><div class="field"><label for="history-payment">Status financeiro</label><select id="history-payment">${opts([['all','Todos'],['pending','Pendente (inclui parcial)'],['paid','Pago / quitado'],['refund','Devolução pendente'],['unknown','Não registrado']],ui.historyPayment)}</select></div></div><div class="history-list">${selected.length?selected.map(c=>`<div class="history-item"><div><strong>${esc(c.name)}</strong><p>${fmt(c.startDate)} · ${closeLabel(c)}</p>${c.closing?`<small>${c.closing.done}h / ${c.closing.contracted}h · ${c.closing.remaining}h restantes</small>`:''}</div><div>${paymentTag(c)}${c.closing?`<small class="history-money">${fmtCurrency(Math.abs(balance(c.closing).delta),balance(c.closing).k)} ${balance(c.closing).delta<0?'a devolver':balance(c.closing).delta>0?'a receber':'em aberto'}</small>`:''}</div><div class="toolbar"><button class="btn secondary btn-small" data-action="open-service" data-id="${esc(c.id)}">Ver service</button>${c.closing?`<button class="btn primary btn-small" data-action="payment" data-id="${esc(c.id)}">${balance(c.closing).status==='paid'?'Editar pagamento':'Registrar pagamento'}</button>`:c.characters.length&&c.startDate<=today()?`<button class="btn primary btn-small" data-action="finish-client" data-id="${esc(c.id)}">Finalizar Service</button>`:''}</div></div>`).join(''):'<p class="history-empty">Nenhum service encontrado para estes filtros.</p>'}</div></div></section>`;
+  }
+  function finishModal(c){
+    if(!c||c.closing||!c.characters.length||c.startDate>today())return;
+    const h=financialHours(c),t=terms(c);
+    modal(h.remaining?'Finalizar Service antecipadamente':'Finalizar Service',`<form id="finish-form" data-id="${esc(c.id)}"><p>${esc(c.name)} · ${fmt(c.startDate)}</p><div class="finance-hours"><span>Contratadas <b>${h.contracted}h</b></span><span>Realizadas (crédito) <b>${h.done}h</b></span><span>Restantes <b>${h.remaining}h</b></span></div><p class="guide">Horas financeiras = meta original menos o saldo do sistema (não soma personagens simultâneos nem dias parciais anteriores que não geraram crédito).</p><div class="field-grid finance-filters"><div class="field"><label>Valor do pacote (R$)</label><input name="price" type="number" min="0.01" max="100000000" step="0.01" required value="${t.price??''}"></div><div class="field"><label>R$ por EGC</label><input name="egc" type="number" min="0.000001" max="100000000" step="0.000001" required value="${t.egc}"></div><div class="field"><label>R$ por 1B de Adena</label><input name="adena" type="number" min="0.000001" max="100000000" step="0.000001" required value="${t.adena}"></div><div class="field"><label>Moeda do acerto</label><select name="currency">${currencyOptions('real')}</select></div></div><div id="finish-values"></div><div class="field-grid finance-filters"><div class="field"><label>Situação do pagamento</label><select name="mode"><option value="pending">Pendente (não pago)</option><option value="settled">Pago pelo realizado</option><option value="full">Pacote integral já pago</option><option value="custom">Pagamento parcial / outro valor</option></select></div><div class="field"><label>Total já recebido (na moeda escolhida)</label><input name="paid" type="number" min="0" max="100000000" step="0.01" value="0" required readonly></div><div class="field wide"><label>Motivo (opcional)</label><input name="note" maxlength="300" placeholder="Ex.: solicitação do cliente"></div></div><div id="finish-balance"></div><p class="guide">O encerramento bloqueia novas marcações e preserva o histórico. Pagamentos pendentes poderão ser registrados depois.</p><div class="modal-foot" style="padding:16px 0 0;border:0"><button type="button" class="btn secondary" data-action="close-modal">Cancelar</button><button type="submit" class="btn primary">Confirmar e finalizar Service</button></div></form>`);
+    updateFinish();
+  }
+  function readFinish(form){const c=getClient(form.dataset.id);if(!c||c.closing)return null;const d=new FormData(form),t={price:Number(d.get('price')),egc:Number(d.get('egc')),adena:Number(d.get('adena'))},currency=d.get('currency');if(!Object.values(t).every(validPositive)||!currencies[currency])return null;return {...financialHours(c),...t,currency,paid:Number(d.get('paid')),refunded:0,note:String(d.get('note')||'').trim()};}
+  function updateFinish(){const form=$('#finish-form');if(!form)return;const f=readFinish(form),paid=form.elements.paid,mode=form.elements.mode.value;paid.readOnly=mode!=='custom';if(!f){$('#finish-values').textContent='Informe valores válidos para calcular.';$('#finish-balance').innerHTML='';return;}const v=financialValues(f)[f.currency];if(mode!=='custom')paid.value=mode==='full'?v.full:mode==='settled'?v.used:0;f.paid=Number(paid.value);$('#finish-values').innerHTML=financeTable(f);$('#finish-balance').innerHTML=validAmount(f.paid)?moneySummary(f):'';}
+  function saveFinish(form){updateFinish();const f=readFinish(form),c=getClient(form.dataset.id);if(!f||!c||!validAmount(f.paid)||c.startDate>today()||!c.characters.length){toast('Confira os valores financeiros.',true);return;}if(!confirm(`Finalizar ${c.name} com ${f.remaining}h restantes? As horas ficarão bloqueadas.`))return;c.finance={price:f.price,egc:f.egc,adena:f.adena};c.closing={...f,date:today(),time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),closedAt:isoTime(),paymentDate:f.paid>0?today():null,paymentUpdatedAt:f.paid>0?isoTime():null};c.status='finished';save();closeModal();render();toast('Service finalizado. Acerto financeiro salvo.');}
+  function paymentModal(c){if(!c?.closing)return;const f=c.closing,b=balance(f);modal('Registrar pagamento / devolução',`<form id="payment-form" data-id="${esc(c.id)}"><p>${esc(c.name)} · ${currencies[b.k]} · valores congelados</p>${financeTable(f)}<div class="field-grid finance-filters"><div class="field"><label>Moeda do pagamento</label><select name="currency" ${b.paid||b.refunded?'disabled':''}>${currencyOptions(b.k)}</select><small>Moeda fixa após registrar valores recebidos.</small></div><div class="field"><label>Data do registro</label><input type="date" name="date" max="${today()}" value="${today()}" required></div><div class="field"><label>Total acumulado recebido</label><input name="paid" type="number" min="0" max="100000000" step="0.01" value="${b.paid}" required></div><div class="field"><label>Total acumulado devolvido</label><input name="refunded" type="number" min="0" max="100000000" step="0.01" value="${b.refunded}" required></div></div><div id="payment-balance"></div><div class="toolbar"><button type="button" class="btn secondary btn-small" data-action="settle-payment">Preencher quitação</button></div><div class="modal-foot" style="padding:16px 0 0;border:0"><button type="button" class="btn secondary" data-action="close-modal">Cancelar</button><button type="submit" class="btn primary">Salvar pagamento</button></div></form>`);updatePayment();}
+  function readPayment(form){const c=getClient(form.dataset.id);if(!c?.closing)return null;const f=c.closing,paid=Number(form.elements.paid.value),refunded=Number(form.elements.refunded.value),currency=form.elements.currency.value,date=form.elements.date.value;if(!validAmount(paid)||!validAmount(refunded)||refunded>paid||!currencies[currency]||!fromKey(date)||date>today()||((f.paid||f.refunded)&&currency!==f.currency))return null;return {...f,paid,refunded,currency,paymentDate:date};}
+  function updatePayment(){const form=$('#payment-form');if(!form)return;const f=readPayment(form);$('#payment-balance').innerHTML=f?moneySummary(f):'<p class="warning">Confira os valores (a devolução não pode superar o recebido).</p>';}
+  function settlePayment(){const form=$('#payment-form'),f=form&&readPayment(form);if(!f)return;const b=balance(f);if(b.delta>0)form.elements.paid.value=round(b.paid+b.delta);else if(b.delta<0)form.elements.refunded.value=round(b.refunded-b.delta);updatePayment();}
+  function savePayment(form){const f=readPayment(form),c=getClient(form.dataset.id);if(!f||!c){toast('Dados de pagamento inválidos.',true);return;}c.closing={...f,paymentUpdatedAt:isoTime()};save();closeModal();render();toast('Pagamento atualizado.');}
+  async function copyFinance(c){if(!c?.closing)return;const f=c.closing,v=financialValues(f),b=balance(f);const text=[`Service: ${c.name}`,`Início: ${fmt(c.startDate)} | Encerramento: ${fmt(f.date)}`,`Contratadas: ${f.contracted}h | Realizadas (crédito): ${f.done}h | Restantes: ${f.remaining}h`,...Object.keys(currencies).map(k=>`${currencies[k]}: pacote ${fmtCurrency(v[k].full,k)} | realizado ${fmtCurrency(v[k].used,k)} | restante ${fmtCurrency(v[k].left,k)}`),`${paymentNames[b.status]} | ${b.delta<0?'A devolver':'A receber'}: ${fmtCurrency(Math.abs(b.delta),b.k)}`].join('\n');try{await navigator.clipboard.writeText(text);toast('Resumo financeiro copiado.');}catch{modal('Copiar resumo financeiro',`<div class="field"><textarea readonly rows="10">${esc(text)}</textarea></div>`);}}
   function forecastLabel(info){return info?.date?`${fmt(info.date,{day:'2-digit',month:'2-digit',year:'numeric'})} · ${info.time}`:'—';}
   // Cada personagem participa no máximo uma vez por dia.
   function golemDone(partyId,character,date){
@@ -194,7 +255,7 @@ window.DethroneStart = (initialPayload, cloud) => {
   const weeklyComplete=()=>parties.reduce((sum,p)=>sum+p.members.filter(ch=>weekCount(p.id,ch)>=3).length,0);
   function render(){
     document.querySelectorAll('[data-tab]').forEach(btn=>{const selected=ui.tab===btn.dataset.tab;btn.classList.toggle('active',selected);btn.setAttribute('aria-selected',selected?'true':'false');});
-    $('#main-content').innerHTML=ui.tab==='service'?renderService():renderGolem();
+    $('#main-content').innerHTML=ui.tab==='service'?renderService():ui.tab==='history'?renderHistory():renderGolem();
   }
   function renderService(){
     const active=state.clients.filter(c=>c.status==='active'&&!clientFinished(c,clientForecastDetails(c))).length;
@@ -204,11 +265,12 @@ window.DethroneStart = (initialPayload, cloud) => {
     return `
       <div class="stat-row"><div class="stat"><span class="stat-label">Services ativos</span><strong>${active}</strong><small>clientes em andamento</small></div>
       <div class="stat"><span class="stat-label">Dias concluídos ${current?'(selecionado)':''}</span><strong class="gold">${current?clientProgress(current):'0'}<span style="color:#748297;font-size:17px">/${current?.planDays||30}</span></strong><small>somente dias completos</small></div>
-      <div class="stat"><span class="stat-label">Previsão de término</span><strong class="forecast-date">${forecastLabel(forecast)}</strong><small class="forecast-hours">${forecast?`◷ ${forecast.hoursRemaining}h restantes de Dethrone`:'Aguardando cadastro'}</small></div></div>
+      <div class="stat"><span class="stat-label">${current?.closing?'Encerramento':'Previsão de término'}</span><strong class="forecast-date">${forecastLabel(forecast)}</strong><small class="forecast-hours">${forecast?`◷ ${forecast.hoursRemaining}h ${current?.closing?'não realizadas':'restantes de Dethrone'}`:'Aguardando cadastro'}</small></div></div>
+      ${financeStats()}
       <section class="panel"><div class="panel-header"><div><h2>Meus services</h2><p>Escolha um cliente ou cadastre um novo.</p></div><button class="btn primary btn-small" data-action="new-client">＋ Novo service</button></div>
       <div class="panel-body">${state.migrated?`<div class="notice" style="margin-bottom:13px">Dados da versão anterior recuperados. As sessões antigas foram importadas como horas completas. Os antigos bosses estão guardados no backup, mas não contam para a nova meta individual.</div>`:''}
         ${state.demo?`<div class="hint" style="margin:0 0 14px"><span>✦</span><span>Há um service de exemplo iniciado em 04/11/2026 à noite. <button class="btn btn-small ghost" style="margin-left:9px" data-action="remove-demo">Remover exemplo</button></span></div>`:''}
-        ${state.clients.length?`<div class="client-strip">${state.clients.map(c=>`<button class="client-choice ${current?.id===c.id?'active':''}" data-action="select-client" data-id="${esc(c.id)}">${esc(c.name)}<small>${clientProgress(c)}/${c.planDays}</small></button>`).join('')}</div>`:''}
+        ${state.clients.length?`<div class="client-strip">${state.clients.map(c=>`<button class="client-choice ${current?.id===c.id?'active':''}" data-action="select-client" data-id="${esc(c.id)}">${esc(c.name)}<small>${c.closing?'Finalizado':`${clientProgress(c)}/${c.planDays}`}</small></button>`).join('')}</div>`:''}
         ${current?renderClient(current):`<div class="empty-state"><div class="empty-icon">◷</div><h2>Nenhum service cadastrado</h2><p>Adicione o primeiro cliente e os personagens para começar a controlar horas e datas.</p><button class="btn primary" data-action="new-client">＋ Cadastrar service</button></div>`}
       </div></section>`;
   }
@@ -217,12 +279,13 @@ window.DethroneStart = (initialPayload, cloud) => {
     const isFinished=clientFinished(c,end);
     const schedule=shifts(day);
     const upcoming=day>=c.startDate;
-    const canMark=day<=today()&&upcoming;
-    const completion=isFinished?100:Math.round(Math.min(100,progress/c.planDays*100));
+    const canMark=!c.closing&&day<=today()&&upcoming;
+    const completion=c.closing?Math.round(c.closing.done/c.closing.contracted*100):isFinished?100:Math.round(Math.min(100,progress/c.planDays*100));
     return `<div class="service-summary"><div><h2>${esc(c.name)}</h2><p>Início: <b>${fmt(c.startDate)}</b> · ${c.startShift==='night'?'somente à noite':'pela manhã'} · ${c.characters.length} personagem(ns)</p>
-      <div class="meta-tags"><span class="tag ${isFinished?'good':''}">${isFinished?'✓ Pacote concluído':`${progress}/${c.planDays} dias completos`}</span><span class="tag">◷ ${totalH}h registradas</span>${c.status==='paused'?'<span class="tag warn">Pausado</span>':''}<span class="tag ${isFinished?'good':'warn'}">${isFinished?'Finalizado':'Previsão: '+forecastLabel(end)}</span></div></div>
-      <div class="toolbar"><button class="btn btn-small secondary" data-action="edit-client" data-id="${esc(c.id)}">✎ Editar</button><button class="btn btn-small danger" data-action="delete-client" data-id="${esc(c.id)}">Excluir</button></div></div>
+      <div class="meta-tags"><span class="tag ${isFinished?'good':''}">${c.closing?`${c.closing.done}/${c.closing.contracted}h creditadas`:isFinished?'✓ Pacote concluído':`${progress}/${c.planDays} dias completos`}</span><span class="tag">◷ ${totalH}h registradas</span>${c.status==='paused'?'<span class="tag warn">Pausado</span>':''}<span class="tag ${isFinished?'good':'warn'}">${isFinished?closeLabel(c):'Previsão: '+forecastLabel(end)}</span></div></div>
+      <div class="toolbar">${c.closing?paymentTag(c):`<button class="btn btn-small secondary" data-action="edit-client" data-id="${esc(c.id)}">✎ Editar</button><button class="btn btn-small primary" data-action="finish-client" data-id="${esc(c.id)}" ${!c.characters.length||c.startDate>today()?'disabled':''}>${isFinished?'Finalizar Service':'Finalizar antecipadamente'}</button>`}<button class="btn btn-small danger" data-action="delete-client" data-id="${esc(c.id)}">Excluir</button></div></div>
       <div class="progressbar"><i style="width:${completion}%"></i></div>
+      ${c.closing?closureDetails(c):''}
       <p class="guide"><b>Contagem:</b> o dia só conta quando todas as horas previstas forem cumpridas. Você pode marcar 1h, 2h, 3h ou 4h; as horas parciais ficam registradas. Dias incompletos já passados adiam a previsão. <b>Horas restantes:</b> saldo de sessões necessárias para completar o pacote, considerando as horas feitas hoje e os créditos de terça à noite (0h, 1h ou 2h opcionais, sem aumentar a meta). Esses créditos podem antecipar o encerramento mesmo sem completar o último dia. Em services com vários personagens, aparece o maior saldo individual, sem somar horas simultâneas.</p>
       <div class="divider"></div>
       <div class="date-tools"><div><h2 style="margin-bottom:3px">Registro diário</h2><p style="font-size:11px;margin:0">Marque quantas horas cada personagem fez.</p></div>
@@ -244,8 +307,8 @@ window.DethroneStart = (initialPayload, cloud) => {
       <div class="toolbar" style="margin-top:13px"><button class="btn btn-small secondary" data-action="fill-day" ${!canMark?'disabled':''}>✓ Completar horas do dia (todos)</button><button class="btn btn-small ghost" data-action="clear-day" ${!canMark?'disabled':''}>Limpar dia</button>${state.demo?'<button class="btn btn-small ghost" data-action="see-demo">Ver 04/11 (exemplo)</button>':''}</div>
       <div class="divider"></div><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h3>Andamento por personagem</h3><span style="color:#8699ac;font-size:11px">Previsão revisada automaticamente</span></div>
       <div class="members-list" style="margin-top:12px">${c.characters.map(ch=>{
-        const n=completedCount(c,ch),d=forecastDetails(c,ch),finished=d.hoursRemaining===0&&!!d.date;
-        return `<div class="member-progress"><div><strong>${esc(ch.name)}</strong><small style="display:block">${recordedHours(c,ch)}h realizadas</small></div><div><strong style="color:${finished?'#74d9ad':'#f4bd6b'}">${n}/${c.planDays}</strong><small style="display:block">${finished?'Concluído':'dias'}</small></div><div><div class="meter"><i style="width:${finished?100:Math.min(100,n/c.planDays*100)}%"></i></div><small>Previsão: ${forecastLabel(d)}</small><small class="char-hours-left">◷ ${d.hoursRemaining}h restantes</small></div></div>`;
+        const n=completedCount(c,ch),d=c.closing?null:forecastDetails(c,ch),finished=c.closing?false:d.hoursRemaining===0&&!!d.date;
+        return `<div class="member-progress"><div><strong>${esc(ch.name)}</strong><small style="display:block">${recordedHours(c,ch)}h realizadas</small></div><div><strong style="color:${finished?'#74d9ad':'#f4bd6b'}">${n}/${c.planDays}</strong><small style="display:block">${finished?'Concluído':'dias'}</small></div><div><div class="meter"><i style="width:${finished?100:Math.min(100,n/c.planDays*100)}%"></i></div><small>${c.closing?'Service encerrado':'Previsão: '+forecastLabel(d)}</small>${c.closing?'':`<small class="char-hours-left">◷ ${d.hoursRemaining}h restantes</small>`}</div></div>`;
       }).join('')}</div>`;
   }
   function renderGolem(){
@@ -280,13 +343,15 @@ window.DethroneStart = (initialPayload, cloud) => {
   }
   const closeModal=()=>$('#modal-root').replaceChildren();
   function clientForm(old){
+    if(old?.closing)return;
+    const t=old?terms(old):{price:190,egc:0.4,adena:0.85};
     modal(old?'Editar service':'Novo service',`<form id="client-form" data-edit="${esc(old?.id||'')}">
       <div class="field-grid"><div class="field wide"><label for="c-name">Cliente / identificação do service</label><input id="c-name" name="name" maxlength="100" placeholder="Ex.: Cliente 01" value="${esc(old?.name||'')}" required></div>
       <div class="field"><label for="c-start">Data de início</label><input id="c-start" type="date" name="startDate" value="${old?.startDate||today()}" required></div>
       <div class="field"><label for="c-shift">Primeira sessão</label><select id="c-shift" name="startShift"><option value="morning" ${old?.startShift==='morning'?'selected':''}>Manhã</option><option value="night" ${old?.startShift==='night'?'selected':''}>Noite (sem manhã do início)</option></select></div>
       <div class="field"><label for="c-plan">Pacote (dias completos)</label><input id="c-plan" type="number" name="planDays" min="1" max="365" value="${old?.planDays||30}" required></div>
       <div class="field"><label for="c-status">Situação</label><select id="c-status" name="status"><option value="active" ${old?.status!=='paused'?'selected':''}>Ativo</option><option value="paused" ${old?.status==='paused'?'selected':''}>Pausado</option></select></div>
-      <div class="field wide"><label for="c-chars">Personagens (um nome por linha)</label><textarea name="characters" id="c-chars" required placeholder="Char1&#10;Char2&#10;Char3">${esc(old?.characters?.map(ch=>ch.name).join('\n')||'')}</textarea><small>Cada personagem tem sua própria contagem de horas e de dias completos. Ao renomear, preservamos o registro pelo nome anterior somente se ele continuar igual.</small></div></div>
+      <div class="field"><label>Valor do pacote (R$)</label><input name="price" type="number" step="0.01" min="0.01" max="100000000" value="${t.price??''}"><small>Confirme o valor contratado. Mensal sugerido: R$ 190.</small></div><div class="field"><label>R$ por EGC</label><input name="egc" type="number" step="0.000001" min="0.000001" max="100000000" value="${t.egc}" required></div><div class="field"><label>R$ por 1B de Adena</label><input name="adena" type="number" step="0.000001" min="0.000001" max="100000000" value="${t.adena}" required></div><div class="field wide"><label for="c-chars">Personagens (um nome por linha)</label><textarea name="characters" id="c-chars" required placeholder="Char1&#10;Char2&#10;Char3">${esc(old?.characters?.map(ch=>ch.name).join('\n')||'')}</textarea><small>Cada personagem tem sua própria contagem de horas e de dias completos. Ao renomear, preservamos o registro pelo nome anterior somente se ele continuar igual.</small></div></div>
       <div class="modal-foot" style="padding:16px 0 0;border:0"><button type="button" class="btn secondary" data-action="close-modal">Cancelar</button><button class="btn primary" type="submit">Salvar service</button></div></form>`);
   }
   function backupModal(){
@@ -308,14 +373,18 @@ window.DethroneStart = (initialPayload, cloud) => {
     const w=dayOfWeek(startDate);
     if(startShift==='night'&&w===2) {startShift='morning';}
     const old=getClient(form.dataset.edit);
+    if(old?.closing)return;
+    const price=fd.get('price')===''?null:Number(fd.get('price')),egc=Number(fd.get('egc')),adena=Number(fd.get('adena'));
+    if((price!==null&&!validPositive(price))||!validPositive(egc)||!validPositive(adena)){toast('Confira os valores financeiros.',true);return;}
+    const finance={price,egc,adena};
     const characters=names.map(n=>({id:old?.characters?.find(c=>norm(c.name)===norm(n))?.id||uid(),name:n}));
     if(old){
       const retained=new Set(characters.map(ch=>ch.id));
       if(old.characters.some(ch=>!retained.has(ch.id))&&!confirm('Remover personagens do service também apagará os registros de horas deles. Continuar?'))return;
       state.logs=state.logs.filter(l=>l.clientId!==old.id||retained.has(l.charId));
-      Object.assign(old,{name,startDate,startShift,planDays,status:fd.get('status')||'active',characters});
+      Object.assign(old,{name,startDate,startShift,planDays,status:fd.get('status')||'active',characters,finance});
     }else{
-      const item={id:uid(),name,startDate,startShift,planDays,status:fd.get('status')||'active',characters,demo:false};
+      const item={id:uid(),name,startDate,startShift,planDays,status:fd.get('status')||'active',characters,finance,demo:false};
       state.clients.push(item);ui.clientId=item.id;
     }
     closeModal();save();render();toast('Service salvo com sucesso.');
@@ -323,14 +392,14 @@ window.DethroneStart = (initialPayload, cloud) => {
   function setHours(el){
     const c=getClient(el.dataset.client),ch=c?.characters?.find(x=>x.id===el.dataset.char),day=el.dataset.date,shift=el.dataset.shift,hours=Number(el.dataset.hours);
     const slot=fromKey(day)?shifts(day).find(x=>x.id===shift):null;
-    if(!c||!ch||!slot||!Number.isInteger(hours)||hours<0||hours>slot.max||!allowed(c,day,shift)||day>today()){toast('Registro inválido.',true);return;}
+    if(!c||c.closing||!ch||!slot||!Number.isInteger(hours)||hours<0||hours>slot.max||!allowed(c,day,shift)||day>today()){toast('Registro inválido.',true);return;}
     state.logs=state.logs.filter(l=>!(l.clientId===c.id&&l.charId===ch.id&&l.date===day&&l.shift===shift));
     if(hours>0)state.logs.push({clientId:c.id,charId:ch.id,date:day,shift,hours,updatedAt:isoTime()});
     save();render();toast(`${ch.name}: ${hours}h ${shift==='morning'?'manhã':'noite'} • ${fmt(day)}.`);
   }
   function bulkService(clear=false){
     const c=getClient(ui.clientId),day=ui.serviceDate;
-    if(!c||day>today()||day<c.startDate)return;
+    if(!c||c.closing||day>today()||day<c.startDate)return;
     if(clear&&!confirm(`Limpar todas as horas dos personagens em ${fmt(day)}?`))return;
     const keys=new Set(c.characters.map(ch=>ch.id));
     state.logs=state.logs.filter(l=>!(l.clientId===c.id&&keys.has(l.charId)&&l.date===day&&(clear||!shifts(day).some(sh=>sh.optional&&sh.id===l.shift))));
@@ -430,6 +499,12 @@ window.DethroneStart = (initialPayload, cloud) => {
     const action=el.dataset.action;
     switch(action){
       case 'new-client':clientForm();break;
+      case 'finish-client':finishModal(getClient(el.dataset.id));break;
+      case 'payment':paymentModal(getClient(el.dataset.id));break;
+      case 'settle-payment':settlePayment();break;
+      case 'copy-finance':copyFinance(getClient(el.dataset.id));break;
+      case 'open-service':ui.tab='service';ui.clientId=el.dataset.id;render();break;
+      case 'pending-filter':ui.historyService='closed';ui.historyPayment='pending';render();break;
       case 'edit-client':clientForm(getClient(el.dataset.id));break;
       case 'delete-client':deleteClient(el.dataset.id);break;
       case 'select-client':ui.clientId=el.dataset.id;render();break;
@@ -457,7 +532,13 @@ window.DethroneStart = (initialPayload, cloud) => {
       case 'import-legacy':importLegacy();break;
     }
   });
+  document.addEventListener('input',e=>{if(e.target.closest('#finish-form'))updateFinish();if(e.target.closest('#payment-form'))updatePayment();});
   document.addEventListener('change',e=>{
+    if(e.target.closest('#finish-form'))updateFinish();
+    if(e.target.closest('#payment-form'))updatePayment();
+    if(e.target.id==='history-service'){ui.historyService=e.target.value;render();}
+    if(e.target.id==='history-payment'){ui.historyPayment=e.target.value;render();}
+    if(e.target.id==='c-plan'&&!e.target.form.dataset.edit){const price=e.target.form.elements.price;if(Number(e.target.value)!==30&&price.value==='190')price.value='';else if(Number(e.target.value)===30&&!price.value)price.value='190';}
     if(e.target.id==='c-start'){
       const sel=document.getElementById('c-shift'),w=dayOfWeek(e.target.value);
       if(sel&&w>=0){if(w===2)sel.value='morning';else if([0,5,6].includes(w))sel.value='night';}
@@ -479,6 +560,8 @@ window.DethroneStart = (initialPayload, cloud) => {
   });
   document.addEventListener('submit',e=>{
     if(e.target.id==='client-form'){e.preventDefault();saveClient(e.target);}
+    if(e.target.id==='finish-form'){e.preventDefault();saveFinish(e.target);}
+    if(e.target.id==='payment-form'){e.preventDefault();savePayment(e.target);}
     if(e.target.id==='golem-register-form'){e.preventDefault();registerGolem(e.target);}
   });
   $('#backup-input').addEventListener('change',async e=>{

@@ -1,31 +1,29 @@
-DETHRONE CONTROL — Atualização GitHub v1.2
+DETHRONE CONTROL — Atualização GitHub v1.5
+Base fornecida: v1.2 (27/11/2026).
 
-ALTERAÇÕES
-- Terça-feira: manhã 07h–09h obrigatória; noite 19h–21h opcional (0h, 1h ou 2h).
-- A sessão opcional não aumenta a carga prevista nem interfere no dia completo.
-- Horas extras registradas são créditos individuais, inclusive em terças anteriores.
-- Cada hora extra reduz o saldo e pode antecipar a data ou o horário de término.
-- A previsão considera o horário de início do turno e as horas necessárias.
-- Completar horas do dia (todos) preenche apenas os turnos obrigatórios,
-  preservando as horas extras já marcadas. Limpar dia remove ambos os turnos.
-- O pacote pode ser concluído com crédito mesmo que o último dia seja parcial.
-- Sem créditos extras, a regra da v1.1 permanece: dias anteriores incompletos
-  não contam como dias completos, e as horas de hoje abatem o saldo previsto.
+PUBLICAÇÃO
+1. Exporte um backup JSON pelo botão Backup do site atual.
+2. Substitua SOMENTE index.html, css/styles.css e js/app.js no repositório.
+3. Preserve js/config.js, js/cloud.js e supabase/ existentes.
+4. Aguarde o GitHub Pages publicar e recarregue com Ctrl+F5.
+5. Confira a versão 1.5 e teste um service antes de usar em produção.
 
-PUBLICAÇÃO NO GITHUB PAGES
-Substitua SOMENTE estes três arquivos do seu repositório:
-  index.html
-  css/styles.css
-  js/app.js
+NOVIDADES
+- Finalização antecipada ou normal; bloqueia novas marcações e preserva histórico.
+- Financeiro em reais, EGC e bilhões de Adena; preços e cotações configuráveis por service.
+- Mensal de 30 dias sugerido a R$ 190, EGC R$ 0,40, 1B Adena R$ 0,85.
+  Confirme os valores; outros pacotes devem ter o preço informado.
+- Horas financeiras = meta de horas obrigatórias do pacote menos saldo previsto pelo sistema.
+  Preserva a regra de dias completos, extras de terça e maior saldo individual.
+  Dias parciais passados sem crédito não entram nas horas financeiras.
+- Pagamento pendente, parcial, quitado e devolução pendente; moeda fixa após recebimento.
+- Na aba Histórico e pagamentos, use Finalizados a receber; registre o pagamento
+  posteriormente sem reabrir o service. Preencher quitação sugere o valor; Salvar confirma.
+- Valores financeiros congelados ao finalizar; ajustes posteriores afetam só pagamentos.
+- Services antigos não recebem pagamentos fictícios; finalize-os para registrar o financeiro.
+- Dados financeiros guardados como campos opcionais no JSON atual; versão interna mantida.
+  Não há SQL previsto para este formato, mas cloud.js e banco não vieram no ZIP.
+  A sincronização real e possíveis validações do servidor precisam ser conferidas no site.
 
-NÃO ALTERE:
-  js/config.js (sua URL atual do Supabase)
-  js/cloud.js (login/PIN e sincronização já configurados)
-  supabase/ (banco, função e Secrets não precisam ser modificados)
-
-ATENÇÃO
-Este ZIP contém os arquivos para atualização, não um projeto independente.
-Faça um backup JSON no site antes de atualizar, por precaução.
-A estrutura de armazenamento foi preservada; não há migração de dados.
-Os cálculos foram testados localmente com registros simulados, não no banco real.
-Após publicar, recarregue o site (Ctrl+F5) e confirme a versão 1.2 no rodapé.
+TESTES
+Testes locais com dados simulados e navegador Chromium; não conectado ao Supabase real.
