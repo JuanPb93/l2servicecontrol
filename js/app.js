@@ -1,4 +1,4 @@
-/* Dethrone Control v1.5 — encerramento e controle financeiro. */
+/* Dethrone Control v1.6 — escala e recuperação de Chaos Golem. */
 window.DethroneStart = (initialPayload, cloud) => {
   'use strict';
   const KEY = 'dethrone-control-v11';
@@ -37,6 +37,7 @@ window.DethroneStart = (initialPayload, cloud) => {
     {id:'pt3',name:'PT 3',members:['GolemC1','GolemC2','GolemC3','GolemC4','GolemC5']},
     {id:'pt4',name:'PT 4',members:['GolemD1','GolemD2','GolemD3','GolemD4','GolemD5']}
   ];
+  const golemSchedule={pt1:{days:[3,4,5],shift:'Manhã',pair:'pt3',label:'Qua–Sex'},pt2:{days:[3,4,5],shift:'Tarde',pair:'pt4',label:'Qua–Sex'},pt3:{days:[6,0,1],shift:'Manhã',pair:'pt1',label:'Sáb–Seg'},pt4:{days:[6,0,1],shift:'Tarde',pair:'pt2',label:'Sáb–Seg'}};
   function demo(){return {
     version:2, demo:true, migrated:false,
     clients:[{id:'demo-client',name:'Cliente de exemplo',startDate:'2026-11-04',startShift:'night',planDays:30,status:'active',characters:[{id:'demo-char',name:'Personagem de exemplo'}],demo:true}],
@@ -59,7 +60,7 @@ window.DethroneStart = (initialPayload, cloud) => {
   }
   function validClosing(f){return !!f&&[f.price,f.egc,f.adena].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>0)&&Number.isInteger(f.contracted)&&f.contracted>0&&Number.isInteger(f.done)&&Number.isInteger(f.remaining)&&f.done>=0&&f.remaining>=0&&f.done+f.remaining===f.contracted&&['real','egc','adena'].includes(f.currency)&&[f.paid,f.refunded].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)&&f.refunded<=f.paid&&!!fromKey(f.date);}
   function validate(v){
-    return !!v && Array.isArray(v.clients) && Array.isArray(v.logs) && Array.isArray(v.golems) && v.clients.length<=300 && v.logs.length<=80000 && v.golems.length<=150000 && v.clients.every(c=>typeof c.id==='string'&&typeof c.name==='string'&&fromKey(c.startDate)&&Number.isInteger(c.planDays)&&c.planDays>=1&&c.planDays<=365&&['morning','night'].includes(c.startShift)&&(!c.closing||validClosing(c.closing))&&Array.isArray(c.characters)&&c.characters.length<=200&&c.characters.every(ch=>typeof ch.id==='string'&&typeof ch.name==='string')) && v.logs.every(l=>typeof l.clientId==='string'&&typeof l.charId==='string'&&fromKey(l.date)&&['morning','night'].includes(l.shift)&&Number.isInteger(l.hours)&&l.hours>=0&&l.hours<=4) && v.golems.every(g=>fromKey(g.date)&&typeof g.partyId==='string'&&typeof g.character==='string');
+    return !!v && Array.isArray(v.clients) && Array.isArray(v.logs) && Array.isArray(v.golems) && v.clients.length<=300 && v.logs.length<=80000 && v.golems.length<=150000 && v.clients.every(c=>typeof c.id==='string'&&typeof c.name==='string'&&fromKey(c.startDate)&&Number.isInteger(c.planDays)&&c.planDays>=1&&c.planDays<=365&&['morning','night'].includes(c.startShift)&&(!c.closing||validClosing(c.closing))&&Array.isArray(c.characters)&&c.characters.length<=200&&c.characters.every(ch=>typeof ch.id==='string'&&typeof ch.name==='string')) && v.logs.every(l=>typeof l.clientId==='string'&&typeof l.charId==='string'&&fromKey(l.date)&&['morning','night'].includes(l.shift)&&Number.isInteger(l.hours)&&l.hours>=0&&l.hours<=4) && (v.golemClosedDays===undefined||(Array.isArray(v.golemClosedDays)&&v.golemClosedDays.length<=150000&&v.golemClosedDays.every(x=>x&&fromKey(x.date)&&Object.hasOwn(golemSchedule,x.partyId)))) && v.golems.every(g=>fromKey(g.date)&&typeof g.partyId==='string'&&typeof g.character==='string');
   }
   // Os dados vêm do Supabase DEPOIS do PIN ser validado no servidor.
   // O antigo localStorage é apenas uma fonte opcional para migração manual.
@@ -248,9 +249,55 @@ window.DethroneStart = (initialPayload, cloud) => {
     return state.golems.some(g=>g.partyId===partyId&&g.character===character&&g.date===date);
   }
   function weekDates(){return Array.from({length:7},(_,i)=>plusDays(ui.week,i));}
-  function weekCount(partyId,char){
-    const first=ui.week,last=plusDays(first,6);
+  function weekCount(partyId,char,first=ui.week){
+    const last=plusDays(first,6);
     return new Set(state.golems.filter(g=>g.partyId===partyId&&g.character===char&&g.date>=first&&g.date<=last).map(g=>g.date)).size;
+  }
+  function golemCountBefore(partyId,char,date){
+    const first=golemWeekStart(date);
+    return new Set(state.golems.filter(g=>g.partyId===partyId&&g.character===char&&g.date>=first&&g.date<date).map(g=>g.date)).size;
+  }
+  function golemPartyMarked(partyId,date){return state.golems.some(g=>g.partyId===partyId&&g.date===date);}
+  function golemPairedMarked(partyId,date){return golemPartyMarked(golemSchedule[partyId].pair,date);}
+  function golemScheduled(partyId,date){return golemSchedule[partyId].days.includes(dayOfWeek(date));}
+  function golemClosed(partyId,date){return (state.golemClosedDays||[]).some(x=>x.partyId===partyId&&x.date===date);}
+  function golemCanAdd(partyId,char,date){
+    return !!fromKey(date)&&date<=today()&&!golemDone(partyId,char,date)&&!golemPairedMarked(partyId,date)&&weekCount(partyId,char,golemWeekStart(date))<3;
+  }
+  // A perda pertence ao dia original; uma recuperação posterior não muda esse histórico.
+  function golemCellState(partyId,char,date){
+    const scheduled=golemScheduled(partyId,date),recovery=dayOfWeek(date)===2;
+    const active=scheduled||golemPartyMarked(partyId,date)||golemClosed(partyId,date);
+    const pair=golemPairedMarked(partyId,date),before=golemCountBefore(partyId,char,date);
+    if(golemDone(partyId,char,date))return pair?'conflict':'checked';
+    if(recovery&&before>=3)return 'goal';
+    if(pair)return 'blocked';
+    if(before>=3)return 'goal';
+    if(recovery){
+      if(date<today()||golemClosed(partyId,date))return 'unused';
+      return date>today()?'recovery-future':'recovery';
+    }
+    if(!active)return 'off';
+    if(date<today()||golemClosed(partyId,date))return 'missed';
+    return date>today()?'planned':'pending';
+  }
+  const golemStates={checked:['✓','Realizada'],conflict:['✓','Realizada — conflito antigo entre PTs; revise as marcações'],blocked:['⊘','Bloqueada pela PT vinculada'],goal:['✓','Meta de 3/3 já atingida'],unused:['–','Recuperação não utilizada'],off:['–','Fora da escala (troca excepcional permitida)'],missed:['×','Quest perdida'],planned:['·','Programada'],pending:['!','Pendente hoje'],recovery:['↻','Disponível para recuperação'],'recovery-future':['↻','Recuperação prevista, se ainda faltar quest']};
+  function golemBulkAllowed(p,date){
+    return date<=today()&&!p.members.every(ch=>weekCount(p.id,ch,golemWeekStart(date))>=3)&&p.members.some(ch=>golemCanAdd(p.id,ch,date)||golemDone(p.id,ch,date));
+  }
+  function golemMisses(p,days){return p.members.reduce((n,ch)=>n+days.filter(d=>golemCellState(p.id,ch,d)==='missed').length,0);}
+  function golemRemaining(p,first=ui.week){return p.members.reduce((n,ch)=>n+Math.max(0,3-weekCount(p.id,ch,first)),0);}
+  function golemRecoveryCount(p,date){return (golemPairedMarked(p.id,date)||golemClosed(p.id,date))?0:p.members.filter(ch=>!golemDone(p.id,ch,date)&&weekCount(p.id,ch,golemWeekStart(date))<3).length;}
+  function golemFinalize(el){
+    const p=parties.find(p=>p.id===el.dataset.party),date=el.dataset.date;
+    if(!p||!fromKey(date)||date!==today())return;
+    if(golemClosed(p.id,date)){
+      state.golemClosedDays=state.golemClosedDays.filter(x=>!(x.partyId===p.id&&x.date===date));
+      save();render();toast(`${p.name}: turno reaberto.`);return;
+    }
+    if(golemPairedMarked(p.id,date)||!(golemScheduled(p.id,date)||golemPartyMarked(p.id,date)||dayOfWeek(date)===2))return;
+    state.golemClosedDays=[...(state.golemClosedDays||[]),{partyId:p.id,date}];
+    save();render();toast(`${p.name}: turno encerrado. Marcações continuam corrigíveis.`);
   }
   const weeklyComplete=()=>parties.reduce((sum,p)=>sum+p.members.filter(ch=>weekCount(p.id,ch)>=3).length,0);
   function render(){
@@ -313,30 +360,38 @@ window.DethroneStart = (initialPayload, cloud) => {
   }
   function renderGolem(){
     const days=weekDates(),complete=weeklyComplete(),marked=state.golems.filter(g=>g.date>=days[0]&&g.date<=days[6]).length;
-    const weekEnd=days[6],isThisWeek=days.includes(today());
-    return `<div class="stat-row"><div class="stat"><span class="stat-label">Personagens com meta</span><strong class="green">${complete}<span style="font-size:16px;color:#8191a5">/20</span></strong><small>fizeram pelo menos 3 Golems</small></div>
-      <div class="stat"><span class="stat-label">Participações na semana</span><strong>${marked}</strong><small>máximo de 1 por personagem ao dia</small></div>
-      <div class="stat"><span class="stat-label">Meta por personagem</span><strong class="gold">3</strong><small>dias de Chaos Golem por semana</small></div></div>
-      <section class="panel"><div class="panel-header week-head"><div><h2>Chaos Golem • Controle semanal</h2><p>Semana de quarta a terça. Marque quem fez o boss em cada dia.</p></div>
+    const weekEnd=days[6],isThisWeek=days.includes(today()),misses=parties.reduce((n,p)=>n+golemMisses(p,days),0),remaining=parties.reduce((n,p)=>n+golemRemaining(p),0);
+    const recoveryOpen=weekEnd>=today(),recoveryCounts=parties.map(p=>golemRecoveryCount(p,weekEnd));
+    const recoverable=Math.max(recoveryCounts[0],recoveryCounts[2])+Math.max(recoveryCounts[1],recoveryCounts[3]);
+    const conflicts=parties.filter(p=>['pt1','pt2'].includes(p.id)).reduce((n,p)=>n+days.filter(d=>golemPartyMarked(p.id,d)&&golemPairedMarked(p.id,d)).length,0);
+    return `<div class="stat-row"><div class="stat"><span class="stat-label">Personagens com meta</span><strong class="green">${complete}<span style="font-size:16px;color:#8191a5">/20</span></strong><small>${marked} participações registradas</small></div>
+      <div class="stat"><span class="stat-label">Quests perdidas na escala</span><strong class="${misses?'golem-red':'green'}">${misses}</strong><small>histórico, mesmo após recuperação</small></div>
+      <div class="stat"><span class="stat-label">Quests faltando para a meta</span><strong class="gold">${remaining}</strong><small>meta de 3 por personagem • 60 no total</small></div></div>
+      <section class="panel"><div class="panel-header week-head"><div><h2>Chaos Golem • Controle semanal</h2><p>Quarta a terça • terça reservada para recuperação.</p></div>
       <div class="date-navigator"><button class="btn btn-icon secondary" data-action="week-prev" aria-label="Semana anterior">‹</button><input class="date-input" type="date" id="golem-date" value="${ui.golemDate}" aria-label="Escolher semana"><button class="btn btn-icon secondary" data-action="week-next" aria-label="Semana seguinte">›</button><button class="btn btn-small ghost" data-action="week-today">Esta semana</button></div></div>
-      <div class="panel-body"><div class="week-head"><div><div class="eyebrow">QUARTA ${fmt(ui.week,{day:'2-digit',month:'short'}).toUpperCase()} → TERÇA ${fmt(weekEnd,{day:'2-digit',month:'short',year:'numeric'}).toUpperCase()}</div><p style="font-size:12px;margin:0">Clique diretamente no dia do personagem: ✓ feito ou · não feito. O dia atual continua destacado. Meta: 3/3.</p></div><div class="week-counter"><strong>${complete}/20</strong><small>metas<br>concluídas</small></div></div>
-      <div class="progressbar"><i style="width:${complete/20*100}%"></i></div></div></section>
-      <div class="pt-grid">${parties.map(p=>renderParty(p,days,isThisWeek)).join('')}</div>
-      <div class="explain" style="margin-top:17px"><strong>Como usar:</strong> clique no quadradinho para marcar <b>✓ Feito</b> ou desmarcar. Para vários de uma PT, use <b>Marcar PT</b> e desmarque quem desconectou. Pode abrir de novo para corrigir, sem bloqueio. Cada personagem conta <b>no máximo 1 Golem por dia</b>; a semana vai de <b>quarta a terça</b>.</div>`;
+      <div class="panel-body"><div class="week-head"><div><div class="eyebrow">QUARTA ${fmt(ui.week,{day:'2-digit',month:'short'}).toUpperCase()} → TERÇA ${fmt(weekEnd,{day:'2-digit',month:'short',year:'numeric'}).toUpperCase()}</div><p style="font-size:12px;margin:0">PT 1 ↔ PT 3 (manhã) • PT 2 ↔ PT 4 (tarde)</p></div><div class="week-counter"><strong>${complete}/20</strong><small>metas<br>concluídas</small></div></div>
+      <div class="progressbar"><i style="width:${complete/20*100}%"></i></div>
+      <div class="golem-legend">${['checked','missed','pending','planned','recovery','blocked','goal','off','unused'].map(k=>`<span><i class="golem-cell ${k}">${golemStates[k][0]}</i>${golemStates[k][1].split(' (')[0]}</span>`).join('')}</div>
+      ${conflicts?`<div class="notice golem-conflict-notice">⚠ ${conflicts} conflito(s) em registros existentes. Nenhuma marcação foi apagada; desmarque a PT incorreta para corrigir.</div>`:''}</div></section>
+      <div class="pt-grid">${[parties[0],parties[2],parties[1],parties[3]].map(p=>renderParty(p,days,isThisWeek)).join('')}</div>
+      <section class="panel golem-recovery-panel"><div class="panel-header week-head"><div><h2>↻ Recuperação de terça • ${miniDate(weekEnd)}</h2><p>${recoveryOpen?'Somente personagens abaixo de 3/3; uma PT por turno.':'Semana encerrada • consulte os totais finais.'}</p></div><div class="week-counter"><strong>${recoveryOpen?recoverable:'—'}</strong><small>${recoveryOpen?'máximo '+(weekEnd>today()?'estimado':'disponível')+'<br>para recuperar':'sem novas<br>oportunidades'}</small></div></div><div class="panel-body golem-recovery-grid">${[0,2,1,3].map(i=>{const p=parties[i],need=p.members.filter(ch=>weekCount(p.id,ch)<3);return `<div class="golem-recovery-item"><strong>${p.name} • ${golemSchedule[p.id].shift}</strong><small>${!need.length?'✓ Meta completa':golemPairedMarked(p.id,weekEnd)?'Bloqueada pela PT vinculada':golemClosed(p.id,weekEnd)?'Turno encerrado':recoveryOpen?`${recoveryCounts[i]} elegível(is) • ${golemRemaining(p)} quest(s) faltando`:`${golemRemaining(p)} quest(s) faltaram`}</small>${need.length?`<span>${need.map(ch=>`${esc(ch)} (${weekCount(p.id,ch)}/3)`).join(' · ')}</span>`:''}</div>`;}).join('')}</div></section>
+      <div class="explain" style="margin-top:17px"><strong>Como usar:</strong> clique para marcar ou corrigir. Dias programados não feitos ficam vermelhos quando o dia passa ou ao encerrar o turno. A primeira marcação bloqueia toda a PT vinculada naquele dia. Dias fora da escala podem ser usados excepcionalmente (com confirmação). Terça só libera personagens abaixo de 3/3. Registros anteriores são preservados.</div>`;
   }
   function renderParty(p,days,isThisWeek){
-    const doneMembers=p.members.filter(ch=>weekCount(p.id,ch)>=3).length;
+    const doneMembers=p.members.filter(ch=>weekCount(p.id,ch)>=3).length,sc=golemSchedule[p.id];
     const bulkDay=days.includes(ui.golemDate)?ui.golemDate:(isThisWeek?today():days[0]);
-    return `<section class="pt-card"><div class="pt-card-head"><div><div class="name">⚔ ${p.name}</div><p>${p.members.length} personagens • meta 3 por semana</p></div><span class="pt-badge">${doneMembers}/5 concluídos</span></div>
-    <div class="pt-table-wrap"><table class="pt-table"><thead><tr><th>PERSONAGEM</th>${days.map((d,i)=>`<th class="${d===today()?'today-col':''}">${WEEK_NAMES[i]}<span>${miniDate(d)}</span></th>`).join('')}<th>SEMANA</th></tr></thead>
+    const misses=golemMisses(p,days),closed=golemClosed(p.id,bulkDay),canFinalize=bulkDay===today()&&(closed||(!golemPairedMarked(p.id,bulkDay)&&(golemScheduled(p.id,bulkDay)||golemPartyMarked(p.id,bulkDay)||dayOfWeek(bulkDay)===2)&&p.members.some(ch=>golemCellState(p.id,ch,bulkDay)==='pending'||golemCellState(p.id,ch,bulkDay)==='recovery')));
+    return `<section class="pt-card"><div class="pt-card-head"><div><div class="name">⚔ ${p.name}</div><p>${sc.label} • ${sc.shift} • vinculada à ${parties.find(x=>x.id===sc.pair).name}</p></div><span class="pt-badge ${doneMembers===5?'complete':''}">${doneMembers}/5 concluídos</span></div>
+    <div class="pt-table-wrap"><table class="pt-table"><thead><tr><th>PERSONAGEM</th>${days.map((d,i)=>`<th class="${d===today()?'today-col':''} ${golemScheduled(p.id,d)?'golem-scheduled-col':''} ${i===6?'golem-recovery-col':''}">${WEEK_NAMES[i]}<span>${miniDate(d)}</span></th>`).join('')}<th>SEMANA</th></tr></thead>
     <tbody>${p.members.map(ch=>{
       const n=weekCount(p.id,ch);
       return `<tr><td><strong>${esc(ch)}</strong></td>${days.map(d=>{
-        const done=golemDone(p.id,ch,d);
-        return `<td><button class="golem-cell ${done?'checked':''} ${d===today()?'today':''}" type="button" aria-pressed="${done}" aria-label="${esc(ch)}: ${done?'feito':'não feito'} em ${fmt(d)}. Clique para ${done?'desmarcar':'marcar'}" title="${esc(ch)} • ${fmt(d)} • ${done?'Feito ✓':'Não feito ·'}. Clique para alterar." data-action="golem-toggle" data-party="${p.id}" data-char="${esc(ch)}" data-date="${d}" ${d>today()?'disabled':''}>${done?'✓':'·'}</button></td>`;
+        const done=golemDone(p.id,ch,d),k=golemCellState(p.id,ch,d),[symbol,label]=golemStates[k],enabled=done||golemCanAdd(p.id,ch,d);
+        const hint=label+(enabled?done?' • Clique para desmarcar':' • Clique para marcar':(!done&&d<=today()&&n>=3&&k!=='goal'?' • Meta semanal atingida; corrija uma marcação antes de adicionar':''));
+        return `<td><button class="golem-cell ${k} ${k==='conflict'?'checked':''} ${d===today()?'today':''}" type="button" aria-pressed="${done}" aria-label="${esc(ch)}: ${fmt(d)} • ${esc(hint)}" title="${esc(ch)} • ${fmt(d)} • ${esc(hint)}" data-action="golem-toggle" data-party="${p.id}" data-char="${esc(ch)}" data-date="${d}" ${enabled?'':'disabled'}>${symbol}</button></td>`;
       }).join('')}<td><span class="week-count ${n>=3?'done':''}">${n}/3 ${n>=3?'✓':''}</span></td></tr>`;
     }).join('')}</tbody></table></div>
-    <div class="pt-card-foot"><small>${doneMembers===5?'✓ PT inteira completou a quest':`${5-doneMembers} personagem(ns) ainda precisam completar`}</small><button class="btn btn-small secondary" data-action="golem-bulk" data-party="${p.id}" data-date="${bulkDay}" ${bulkDay>today()?'disabled':''}>✓ Marcar PT • ${miniDate(bulkDay)}</button></div></section>`;
+    <div class="pt-card-foot golem-party-foot"><small>${doneMembers===5?'✓ Meta completa':`${5-doneMembers} personagem(ns) pendentes`} · <span class="${misses?'golem-red':''}">${misses} perdida(s)</span></small><div class="golem-party-actions">${canFinalize?`<button class="btn btn-small ghost" data-action="golem-finalize" data-party="${p.id}" data-date="${bulkDay}">${closed?'Reabrir turno':'Encerrar turno'}</button>`:''}<button class="btn btn-small secondary" data-action="golem-bulk" data-party="${p.id}" data-date="${bulkDay}" ${golemBulkAllowed(p,bulkDay)?'':'disabled'}>✓ Marcar PT • ${miniDate(bulkDay)}</button></div></div></section>`;
   }
   function modal(title,body,footer=''){
     $('#modal-root').innerHTML=`<div class="modal-shade" data-action="outside"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn secondary btn-small" data-action="close-modal" aria-label="Fechar">✕</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
@@ -406,40 +461,46 @@ window.DethroneStart = (initialPayload, cloud) => {
     if(!clear)for(const ch of c.characters)for(const sh of requiredShifts(day))if(allowed(c,day,sh.id))state.logs.push({clientId:c.id,charId:ch.id,date:day,shift:sh.id,hours:sh.max,updatedAt:isoTime()});
     save();render();toast(clear?'Dia limpo.':'Dia registrado para todos os personagens.');
   }
+  function golemRosterHint(p,ch,date){
+    const k=golemCellState(p.id,ch,date),n=weekCount(p.id,ch,golemWeekStart(date));
+    return `${n}/3 • ${!golemDone(p.id,ch,date)&&n>=3?'Meta atingida':golemStates[k][1].split(' (')[0]}`;
+  }
   function golemRegisterModal(partyId,date){
     const party=parties.find(p=>p.id===partyId);
-    if(!party||!fromKey(date)||date>today())return;
-    const already=party.members.some(ch=>golemDone(party.id,ch,date));
+    if(!party||!fromKey(date)||!golemBulkAllowed(party,date))return;
     modal(`Marcar Chaos Golem • ${party.name}`,`<form id="golem-register-form" data-party="${party.id}">
-      <div class="golem-register-intro">Marque os personagens que <b>fizeram o Chaos Golem</b> nesta data. Desmarque quem desconectou. Cada personagem só pode ter <b>uma marcação por dia</b>. Você pode voltar e corrigir a qualquer momento.</div>
+      <div class="golem-register-intro">Marque quem fez. Personagens com 3/3 ou bloqueados pela PT vinculada não podem receber novas marcações. Marcações existentes continuam editáveis.</div>
       <div class="field"><label for="register-golem-date">Data do Golem</label><input type="date" id="register-golem-date" name="date" value="${date}" max="${today()}" required></div>
-      <div class="roster-heading"><strong>Quem fez?</strong><div><button type="button" class="btn btn-small ghost" data-action="golem-select-all">Marcar todos</button><button type="button" class="btn btn-small ghost" data-action="golem-select-none">Desmarcar todos</button></div></div>
-      <div class="golem-roster">${party.members.map(ch=>`<label class="golem-roster-item"><input type="checkbox" name="character" value="${esc(ch)}" ${!already||golemDone(party.id,ch,date)?'checked':''}><span>${esc(ch)}</span><small>${weekCount(party.id,ch)}/3 nesta semana</small></label>`).join('')}</div>
+      <div class="roster-heading"><strong>Quem fez?</strong><div><button type="button" class="btn btn-small ghost" data-action="golem-select-all">Marcar elegíveis</button><button type="button" class="btn btn-small ghost" data-action="golem-select-none">Desmarcar todos</button></div></div>
+      <div class="golem-roster">${party.members.map(ch=>`<label class="golem-roster-item"><input type="checkbox" name="character" value="${esc(ch)}"><span>${esc(ch)}</span><small></small></label>`).join('')}</div>
       <div class="modal-foot" style="padding:16px 0 0;border:0"><button type="button" class="btn secondary" data-action="close-modal">Cancelar</button><button type="submit" class="btn primary">✓ Salvar marcações</button></div>
-    </form>`);
+    </form>`);updateGolemRoster(date);
   }
   function updateGolemRoster(date){
-    const form=document.querySelector('#golem-register-form');
-    if(!form||!fromKey(date)||date>today())return;
+    const form=$('#golem-register-form');if(!form)return;
     const party=parties.find(p=>p.id===form.dataset.party);if(!party)return;
-    const hasMarks=party.members.some(ch=>golemDone(party.id,ch,date));
+    const valid=!!fromKey(date)&&date<=today();
+    const hasMarks=valid&&golemPartyMarked(party.id,date);
     for(const input of form.querySelectorAll('input[name="character"]')){
-      input.checked=!hasMarks||golemDone(party.id,input.value,date);
-      const hint=input.closest('label')?.querySelector('small');
-      if(hint){
-        const first=golemWeekStart(date),last=plusDays(first,6);
-        const weekly=new Set(state.golems.filter(g=>g.partyId===party.id&&g.character===input.value&&g.date>=first&&g.date<=last).map(g=>g.date)).size;
-        hint.textContent=`${weekly}/3 nesta semana`;
-      }
+      const done=valid&&golemDone(party.id,input.value,date),can=valid&&golemCanAdd(party.id,input.value,date);
+      input.disabled=!(done||can);input.checked=done||(!hasMarks&&can);
+      const hint=input.closest('label')?.querySelector('small');if(hint)hint.textContent=valid?golemRosterHint(party,input.value,date):'Data inválida';
     }
+    form.querySelector('button[type="submit"]').disabled=!valid||!Array.from(form.querySelectorAll('input[name="character"]')).some(x=>!x.disabled);
+  }
+  function golemConfirmOff(p,date){
+    return golemScheduled(p.id,date)||dayOfWeek(date)===2||golemPartyMarked(p.id,date)||confirm(`${p.name} está fora da escala em ${fmt(date)}. Registrar mesmo assim e bloquear a PT vinculada neste dia?`);
   }
   function registerGolem(form){
     const party=parties.find(p=>p.id===form.dataset.party),date=String(new FormData(form).get('date')||'');
     if(!party||!fromKey(date)||date>today()){toast('Escolha uma data válida até hoje.',true);return;}
     const selected=new Set([...form.querySelectorAll('input[name="character"]:checked')].map(x=>x.value).filter(ch=>party.members.includes(ch)));
-    // Salvar equivale ao estado final de cada personagem no dia, sem somar participações.
-    state.golems=state.golems.filter(g=>!(g.partyId===party.id&&g.date===date&&party.members.includes(g.character)));
-    for(const character of selected)state.golems.push({id:uid(),date,partyId:party.id,character,updatedAt:isoTime()});
+    const additions=[...selected].filter(ch=>!golemDone(party.id,ch,date));
+    if(additions.some(ch=>!golemCanAdd(party.id,ch,date))){toast('Existem personagens bloqueados ou com meta atingida. Revise as marcações.',true);return;}
+    if(additions.length&&!golemConfirmOff(party,date))return;
+    // Preserve os objetos e timestamps das participações que não mudaram.
+    state.golems=state.golems.filter(g=>!(g.partyId===party.id&&g.date===date&&party.members.includes(g.character)&&!selected.has(g.character)));
+    for(const character of additions)state.golems.push({id:uid(),date,partyId:party.id,character,updatedAt:isoTime()});
     ui.golemDate=date;ui.week=golemWeekStart(date);
     save();closeModal();render();toast(`${party.name}: marcações de ${fmt(date)} salvas (${selected.size}/5 fizeram).`);
   }
@@ -450,6 +511,8 @@ window.DethroneStart = (initialPayload, cloud) => {
     if(golemDone(partyId,char,date)){
       state.golems=state.golems.filter(g=>!(g.partyId===partyId&&g.character===char&&g.date===date));
     }else{
+      if(!golemCanAdd(partyId,char,date)){toast('Quest bloqueada ou meta semanal atingida.',true);return;}
+      if(!golemConfirmOff(party,date))return;
       state.golems.push({id:uid(),date,partyId,character:char,updatedAt:isoTime()});
     }
     save();render();
@@ -519,9 +582,10 @@ window.DethroneStart = (initialPayload, cloud) => {
       case 'week-next':ui.week=plusDays(ui.week,7);ui.golemDate=ui.week;render();break;
       case 'week-today':ui.week=golemWeekStart(today());ui.golemDate=today();render();break;
       case 'golem-toggle':toggleGolem(el);break;
+      case 'golem-finalize':golemFinalize(el);break;
       case 'golem-bulk':golemRegisterModal(el.dataset.party,el.dataset.date);break;
-      case 'golem-select-all':document.querySelectorAll('#golem-register-form input[name="character"]').forEach(x=>x.checked=true);break;
-      case 'golem-select-none':document.querySelectorAll('#golem-register-form input[name="character"]').forEach(x=>x.checked=false);break;
+      case 'golem-select-all':document.querySelectorAll('#golem-register-form input[name="character"]:not(:disabled)').forEach(x=>x.checked=true);break;
+      case 'golem-select-none':document.querySelectorAll('#golem-register-form input[name="character"]:not(:disabled)').forEach(x=>x.checked=false);break;
       case 'backup':backupModal();break;
       case 'close-modal':case 'outside':closeModal();break;
       case 'export':downloadBackup();break;
@@ -549,8 +613,8 @@ window.DethroneStart = (initialPayload, cloud) => {
       render();
     }
     if(e.target.id==='register-golem-date'){
-      if(fromKey(e.target.value)&&e.target.value<=today())updateGolemRoster(e.target.value);
-      else toast('Data inválida.',true);
+      updateGolemRoster(e.target.value);
+      if(!fromKey(e.target.value)||e.target.value>today())toast('Data inválida.',true);
     }
     if(e.target.id==='golem-date'){
       if(fromKey(e.target.value)){ui.golemDate=e.target.value;ui.week=golemWeekStart(ui.golemDate);}
@@ -578,5 +642,7 @@ window.DethroneStart = (initialPayload, cloud) => {
     e.target.value='';
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+  let golemRenderDay=today();
+  setInterval(()=>{const now=today();if(now!==golemRenderDay){if(ui.golemDate===golemRenderDay){ui.golemDate=now;ui.week=golemWeekStart(now);}golemRenderDay=now;if(ui.tab==='golem'&&!$('#modal-root').firstChild)render();}},30000);
   render();
 };

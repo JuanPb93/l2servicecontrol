@@ -56,3 +56,38 @@
 
 /* v1.5 — financeiro */
 .finance-stats .stat strong{font-size:clamp(17px,2.4vw,25px);overflow-wrap:anywhere}.finance-card{margin-top:16px;border:1px solid #37465b;border-radius:12px;background:#182332;padding:15px}.finance-hours{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.finance-hours span{display:block;background:#202d3b;border:1px solid #344457;border-radius:9px;padding:10px;color:#a5b5c8;font-size:11px}.finance-hours b{display:block;color:#f4cc8c;font-size:21px;margin-top:3px}.finance-table{width:100%;min-width:400px;border-collapse:collapse;font-size:12px;margin:9px 0}.finance-table th,.finance-table td{border-bottom:1px solid #344254;padding:9px 6px;text-align:right;white-space:nowrap}.finance-table th:first-child,.finance-table td:first-child{text-align:left;white-space:normal}.finance-table th{color:#9baec1;font-size:11px}.finance-table tr:last-child td{color:#f0cf98}.finance-table tr:nth-child(3) td{color:#a6eccb}.finance-filters{margin:15px 0}.finance-balance{display:flex;flex-direction:column;gap:3px;background:#202d3b;border:1px solid #405067;border-radius:9px;padding:12px;margin:12px 0}.finance-balance span,.finance-balance small{color:#a5b5c8;font-size:11px}.finance-balance strong{font-size:23px;color:#f4cc8c}.history-list{display:grid;gap:10px;margin-top:16px}.history-item{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:12px;border:1px solid #344457;border-radius:10px;background:#1a2534;padding:13px}.history-item p{margin:3px 0;font-size:11px}.history-item small{font-size:11px;color:#a5b5c8}.history-money{display:block;margin-top:5px}.history-empty{padding:18px;text-align:center}.tabs{flex-wrap:wrap}.finance-card .guide{margin-top:8px}@media(max-width:650px){.history-item{grid-template-columns:1fr}.finance-stats{grid-template-columns:1fr}.finance-stats .stat-label{min-height:0}.finance-hours span{padding:7px;font-size:10px}.finance-hours b{font-size:18px}.finance-table{min-width:350px}.finance-card{padding:10px}}
+
+/* v1.6 — escala semanal e estados do Chaos Golem */
+.golem-red{color:#ff939a!important}
+.golem-cell.missed{background:#462730;border-color:#a34f5b;color:#ff959e}
+.golem-cell.pending,.golem-cell.recovery{background:#473820;border-color:#a38145;color:#ffd18a}
+.golem-cell.planned{background:#1e3349;border-color:#3b5878;color:#a2c7eb}
+.golem-cell.recovery-future{background:#302b24;border-color:#665539;color:#c5a46f}
+.golem-cell.off,.golem-cell.blocked,.golem-cell.goal,.golem-cell.unused{background:#151d28;border-color:#293545;color:#536276}
+.golem-cell.blocked{background:#111923;color:#465466;border-color:#26313f}
+.golem-cell.goal{background:#17251f;color:#577865;border-color:#2b4035}
+.golem-cell.conflict{border-color:#ff9a70;box-shadow:inset 0 0 0 1px #ff9a70}
+.golem-cell:disabled{cursor:not-allowed;opacity:1}
+.golem-cell.off:disabled,.golem-cell.blocked:disabled,.golem-cell.unused:disabled{opacity:.66}
+.golem-cell.goal:disabled{opacity:.77}
+.golem-cell.today{box-shadow:0 0 0 1px #81613c}
+.golem-cell.conflict.today{box-shadow:0 0 0 1px #ff9a70}
+.golem-legend{display:flex;flex-wrap:wrap;gap:8px 15px;margin-top:15px}
+.golem-legend>span{display:inline-flex;align-items:center;gap:6px;color:#a7b6c9;font-size:11px}
+.golem-legend .golem-cell{width:20px;height:20px;font-style:normal;font-size:12px;border-radius:5px;cursor:default}
+.pt-badge.complete{color:#a6eccb;border-color:#336c5b;background:#1c342e}
+.pt-table th.golem-scheduled-col{color:#b6cde4}
+.pt-table th.golem-recovery-col{color:#e5bd7e}
+.pt-table th.today-col{color:#ffd18a}
+.golem-party-foot{flex-wrap:wrap;gap:8px}
+.golem-party-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-left:auto}
+.golem-recovery-panel{margin-top:16px}
+.golem-recovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.golem-recovery-item{display:grid;gap:5px;background:#182332;border:1px solid #334155;border-radius:10px;padding:12px}
+.golem-recovery-item strong{font-size:13px;color:#dce7f2}
+.golem-recovery-item small{font-size:11px;color:#e5bd7e}
+.golem-recovery-item span{font-size:11px;color:#a7b6c9;line-height:1.6}
+.golem-roster-item:has(input:disabled){opacity:.46;cursor:not-allowed}
+.golem-roster-item input:disabled{cursor:not-allowed}
+.golem-conflict-notice{margin-top:12px}
+@media(max-width:650px){.golem-legend{gap:7px 10px}.golem-legend>span{font-size:10px}.golem-recovery-grid{grid-template-columns:1fr}.golem-party-actions{margin-left:0}}
