@@ -91,3 +91,10 @@
 .golem-roster-item input:disabled{cursor:not-allowed}
 .golem-conflict-notice{margin-top:12px}
 @media(max-width:650px){.golem-legend{gap:7px 10px}.golem-legend>span{font-size:10px}.golem-recovery-grid{grid-template-columns:1fr}.golem-party-actions{margin-left:0}}
+
+/* v1.6.2 — dois turnos de recuperação na terça */
+.golem-turn-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pt-table th .golem-turn-label{color:#e5bd7e;font-weight:700;font-size:9px}
+.pt-table{min-width:515px}
+#golem-shift-field[hidden]{display:none!important}
+@media(max-width:650px){.pt-table{min-width:480px}.golem-turn-actions{justify-content:flex-start}}

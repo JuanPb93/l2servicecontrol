@@ -1,18 +1,19 @@
-DETHRONE CONTROL — Atualização GitHub v1.6
+DETHRONE CONTROL — Atualização GitHub v1.6.2
 Base: ZIP v1.5 fornecido pelo usuário.
 
 PUBLICAÇÃO
 1. Exporte um backup JSON pelo botão Backup no site atual e guarde-o.
 2. Substitua SOMENTE index.html, css/styles.css e js/app.js no repositório.
 3. Preserve js/config.js, js/cloud.js e supabase/ existentes (não vieram no ZIP).
-4. Após o GitHub Pages publicar, recarregue com Ctrl+F5 e confira VERSÃO 1.6.
+4. Após o GitHub Pages publicar, recarregue com Ctrl+F5 e confira VERSÃO 1.6.2.
 5. Confira as marcações existentes e teste a sincronização em outro navegador.
 
 CHAOS GOLEM
 - PT 1: quarta, quinta e sexta de manhã; PT 2: mesmas datas à tarde.
 - PT 3: sábado, domingo e segunda de manhã; PT 4: mesmas datas à tarde.
-- PT 1/3 e PT 2/4 ficam lado a lado. Uma marcação em qualquer integrante
-  bloqueia novas marcações na PT vinculada naquela data inteira. Retirar a
+- Ordem visual: PT 1 / PT 2 na primeira linha, PT 3 / PT 4 na segunda.
+  Vínculos PT 1/3 e PT 2/4 mantidos. Uma marcação em qualquer integrante
+  bloqueia novas marcações na PT vinculada naquela data inteira (exceto terça). Retirar a
   última marcação libera novamente a PT vinculada.
 - Verde: realizada. Vermelho: não realizada na escala após a data passar ou
   após clicar Encerrar turno. Amarelo: pendente hoje/recuperação. Azul:
@@ -23,17 +24,23 @@ CHAOS GOLEM
 - Dias fora da escala permitem troca excepcional mediante confirmação, se a
   PT vinculada não tiver marcações. Ao ocorrer a troca, a PT vinculada fica
   bloqueada, não é contada como perdida naquele dia.
-- Terça: apenas quem tem menos de 3/3; no máximo uma quest por personagem.
+- Terça: manhã e tarde independentes, uma PT por turno, qualquer PT.
+  A mesma PT pode fazer ambos; uma quest por personagem por turno,
+  limitada a 3/3 na semana.
   O botão Marcar PT ignora bloqueados; PT totalmente concluída não pode receber
   novas marcações. Marcações existentes ainda podem ser desfeitas individualmente.
-- O painel de terça mostra a estimativa atual de recuperação (uma PT por turno),
+- O painel de terça mostra a estimativa atual de recuperação (uma PT por turno, no máximo duas recuperações por personagem),
   não a previsão de faltas futuras. As perdas de dias anteriores permanecem
   visíveis após recuperar na terça. Dados de semanas antigas são interpretados
   pela mesma escala; não há registro separado de faltas anteriores à v1.6.
 - Registros antigos com conflito são mantidos e sinalizados para correção manual.
 
 BANCO / SINCRONIZAÇÃO
-- Mantido o formato de participações state.golems e versão interna 3.
+- Mantida a versão interna 3 e os registros antigos. Terças novas usam
+  campo opcional shift: am ou pm em state.golems e golemClosedDays.
+  Terças antigas sem shift são interpretadas pelo turno habitual da PT.
+  ATENÇÃO: não utilize versões anteriores após gravar dois turnos, pois
+  elas podem deduplicar participações do mesmo dia. Atualize todas as telas.
 - Novo campo JSON opcional golemClosedDays: [{partyId, date}], para sincronizar
   o encerramento manual dos turnos. Backups antigos continuam compatíveis.
 - Não foi identificada necessidade de SQL no código recebido. Como cloud.js,
@@ -46,3 +53,9 @@ TESTES LOCAIS
   turno, reabertura, exclusão de PT, meta 3/3, marcação coletiva, recuperação
   integral/parcial, preservação de perdas e conflitos anteriores; navegação
   pelas abas Service e Histórico. Não houve conexão com o Supabase real.
+
+V1.6.2: manhã e tarde na terça; contagem por turno, bloqueio de outras
+PTs por turno, seleção coletiva e encerramento independentes. Teste local
+Chromium: PT2 recuperou 5+3, atingiu 3/3; correções individuais, recarga
+com nuvem simulada e interpretação de registro antigo aprovadas.
+Sem teste de conexão com o Supabase real.
