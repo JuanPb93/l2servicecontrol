@@ -98,3 +98,15 @@
 .pt-table{min-width:515px}
 #golem-shift-field[hidden]{display:none!important}
 @media(max-width:650px){.pt-table{min-width:480px}.golem-turn-actions{justify-content:flex-start}}
+
+/* v1.7 — tabela MAIN em largura integral, com os dois turnos por dia */
+.main-pt-table{min-width:1000px}
+.main-pt-table th:first-child,.main-pt-table td:first-child{width:142px;padding-left:14px}
+.main-pt-table th:last-child,.main-pt-table td:last-child{width:74px}
+.main-pt-table th.main-day{width:auto;text-align:center;padding:8px 3px;border-left:1px solid #344151}
+.main-pt-table thead tr:nth-child(2) th{width:auto;text-align:center;padding:6px 3px}
+.main-pt-table .main-day-start{border-left:1px solid #344151}
+.main-pt-table th .golem-turn-label{font-size:10px}
+.main-pt-table th.today-col,.main-pt-table th.today-col span{color:#f3c47e}
+.main-pt-table td strong{font-size:12px}
+@media(max-width:650px){.main-pt-table td strong{font-size:11px}.main-party .pt-card-foot{align-items:flex-start}}

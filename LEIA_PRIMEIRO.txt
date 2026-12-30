@@ -1,14 +1,26 @@
-DETHRONE CONTROL — Atualização GitHub v1.6.2
-Base: ZIP v1.5 fornecido pelo usuário.
+DETHRONE CONTROL — Atualização GitHub v1.7
+Base: ZIP v1.6.2 fornecido pelo usuário.
 
 PUBLICAÇÃO
 1. Exporte um backup JSON pelo botão Backup no site atual e guarde-o.
 2. Substitua SOMENTE index.html, css/styles.css e js/app.js no repositório.
 3. Preserve js/config.js, js/cloud.js e supabase/ existentes (não vieram no ZIP).
-4. Após o GitHub Pages publicar, recarregue com Ctrl+F5 e confira VERSÃO 1.6.2.
+4. Após o GitHub Pages publicar, recarregue com Ctrl+F5 e confira VERSÃO 1.7.
 5. Confira as marcações existentes e teste a sincronização em outro navegador.
 
-CHAOS GOLEM
+CHAOS GOLEM [MAIN] — NOVO
+- Aba nova entre Histórico e pagamentos e Chaos Golem [BOX].
+- Uma única PT: Juanzitoo, ForestQueen, ForestPrincess, ForestLady,
+  FQTank, FQSpoil e FQCrafter.
+- Quarta a terça-feira, manhã e tarde em todos os sete dias.
+- Cada personagem tem meta individual de 3 participações na semana e
+  pode compensar em qualquer outro turno. Sem escala obrigatória e sem
+  vínculos ou bloqueios com as PTs da BOX.
+- Clique nas células para marcar/corrigir individualmente ou use Marcar PT
+  para selecionar quem participou. Registre apenas hoje e dias anteriores.
+- Um turno não utilizado não é uma quest perdida; a meta é semanal.
+
+CHAOS GOLEM [BOX] — REGRAS PRESERVADAS
 - PT 1: quarta, quinta e sexta de manhã; PT 2: mesmas datas à tarde.
 - PT 3: sábado, domingo e segunda de manhã; PT 4: mesmas datas à tarde.
 - Ordem visual: PT 1 / PT 2 na primeira linha, PT 3 / PT 4 na segunda.
@@ -36,6 +48,14 @@ CHAOS GOLEM
 - Registros antigos com conflito são mantidos e sinalizados para correção manual.
 
 BANCO / SINCRONIZAÇÃO
+- A MAIN usa o mesmo array JSON golems, com partyId "main" e shift
+  ("am" ou "pm") em todos os dias. Os registros e os cálculos da BOX
+  continuam separados por partyId. Não há migração destrutiva.
+- Atualize todos os dispositivos para a v1.7 antes de gravar na MAIN:
+  versões antigas não reconhecem os turnos MAIN de quarta a segunda.
+- Exporte o backup antes da atualização. Não altere config.js, cloud.js
+  nem supabase/; esses arquivos não vieram no ZIP. A sincronização real
+  e a validação do servidor precisam ser verificadas após a publicação.
 - Mantida a versão interna 3 e os registros antigos. Terças novas usam
   campo opcional shift: am ou pm em state.golems e golemClosedDays.
   Terças antigas sem shift são interpretadas pelo turno habitual da PT.
@@ -59,3 +79,15 @@ PTs por turno, seleção coletiva e encerramento independentes. Teste local
 Chromium: PT2 recuperou 5+3, atingiu 3/3; correções individuais, recarga
 com nuvem simulada e interpretação de registro antigo aprovadas.
 Sem teste de conexão com o Supabase real.
+
+
+TESTES V1.7
+- node --check aprovado. Testes JavaScript com DOM e nuvem simulados:
+  sete personagens, 14 turnos; marcação coletiva e individual; recuperação
+  do integrante que faltou; dois turnos no mesmo dia; bloqueio após 3/3;
+  correção individual; troca de semana; recarga de estado e sincronização
+  simulada. Dados da BOX, services, horas e pagamentos mantidos. HTML
+  renderizado da BOX, Service e Histórico comparado com a versão original
+  (única diferença na BOX: título).
+- Navegador Chromium indisponível no ambiente; não houve teste visual
+  em navegador nem conexão com Supabase real.
